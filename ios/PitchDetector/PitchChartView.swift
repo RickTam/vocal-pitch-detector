@@ -15,6 +15,8 @@ struct PitchChartView: View {
     var onUserMoved: () -> Void
     @State private var lastDrag = CGSize.zero
     @State private var lastScale = 1.0
+    private let keyboardWidth: CGFloat = 54
+    private let plotLeading: CGFloat = 60
 
     var body: some View {
         GeometryReader { proxy in
@@ -36,9 +38,9 @@ struct PitchChartView: View {
 
     private func draw(context: GraphicsContext, size: CGSize) {
         let plot = CGRect(
-            x: 46,
+            x: plotLeading,
             y: topInset,
-            width: max(1, size.width - 54),
+            width: max(1, size.width - plotLeading - 8),
             height: max(1, size.height - topInset - bottomInset)
         )
         let midiTop = midiCenter + semitonesVisible / 2
@@ -58,24 +60,25 @@ struct PitchChartView: View {
         let firstMidi = Int(floor(midiAtScreenBottom))
         let lastMidi = Int(ceil(midiAtScreenTop))
         if firstMidi <= lastMidi {
+            drawKeyboard(
+                context: context,
+                plot: plot,
+                firstMidi: firstMidi,
+                lastMidi: lastMidi,
+                rowHeight: rowHeight,
+                y: y
+            )
             for midi in firstMidi...lastMidi {
                 let yy = y(for: Double(midi))
                 if PitchMath.isBlackKey(midi: midi) {
-                    let row = CGRect(x: 0, y: yy - rowHeight / 2, width: size.width, height: rowHeight)
+                    let row = CGRect(x: plot.minX, y: yy - rowHeight / 2, width: size.width - plot.minX, height: rowHeight)
                     context.fill(Path(row), with: .color(MonitorPalette.ink(scheme).opacity(0.045)))
                 }
                 var line = Path()
-                line.move(to: CGPoint(x: 0, y: yy))
+                line.move(to: CGPoint(x: plot.minX, y: yy))
                 line.addLine(to: CGPoint(x: size.width, y: yy))
                 let isC = ((midi % 12) + 12) % 12 == 0
                 context.stroke(line, with: .color(MonitorPalette.ink(scheme).opacity(isC ? 0.28 : 0.10)), lineWidth: isC ? 1 : 0.5)
-                let labelVisible = yy >= plot.minY + 8 && yy <= plot.maxY - 8
-                if labelVisible && (isC || semitonesVisible <= 28) {
-                    context.draw(
-                        Text(PitchMath.noteName(midi: Double(midi))).font(.caption2).foregroundStyle(MonitorPalette.muted(scheme)),
-                        at: CGPoint(x: 22, y: yy)
-                    )
-                }
             }
         }
 
@@ -127,11 +130,70 @@ struct PitchChartView: View {
         }
     }
 
+    private func drawKeyboard(
+        context: GraphicsContext,
+        plot: CGRect,
+        firstMidi: Int,
+        lastMidi: Int,
+        rowHeight: CGFloat,
+        y: (Double) -> CGFloat
+    ) {
+        var clipped = context
+        clipped.clip(to: Path(CGRect(x: 0, y: plot.minY, width: keyboardWidth, height: plot.height)))
+        clipped.fill(
+            Path(CGRect(x: 0, y: plot.minY, width: keyboardWidth, height: plot.height)),
+            with: .color(MonitorPalette.canvas(scheme))
+        )
+        let highlight = highlightedMidi
+        for midi in firstMidi...lastMidi {
+            let yy = y(Double(midi))
+            if yy < plot.minY - rowHeight / 2 || yy > plot.maxY + rowHeight / 2 { continue }
+            let black = PitchMath.isBlackKey(midi: midi)
+            let inset = min(1, rowHeight * 0.08)
+            let keyWidth = black ? keyboardWidth * 0.62 : keyboardWidth
+            let key = CGRect(
+                x: 0,
+                y: yy - rowHeight / 2 + inset,
+                width: keyWidth,
+                height: max(1, rowHeight - inset * 2)
+            )
+            clipped.fill(Path(key), with: .color(black ? MonitorPalette.blackKey(scheme) : MonitorPalette.whiteKey(scheme)))
+            if highlight == midi {
+                clipped.fill(Path(key), with: .color(MonitorPalette.curve(scheme).opacity(0.42)))
+            }
+            let isC = ((midi % 12) + 12) % 12 == 0
+            if rowHeight >= 16, isC || rowHeight >= 34 {
+                let labelColor = black ? Color.white.opacity(0.92) : MonitorPalette.ink(.light).opacity(0.78)
+                clipped.draw(
+                    Text(PitchMath.noteName(midi: Double(midi)))
+                        .font(.system(size: min(11, rowHeight * 0.42), weight: isC ? .semibold : .regular))
+                        .foregroundStyle(labelColor),
+                    at: CGPoint(x: black ? key.maxX - 13 : keyboardWidth - 16, y: yy)
+                )
+            }
+        }
+        var edge = Path()
+        edge.move(to: CGPoint(x: keyboardWidth, y: plot.minY))
+        edge.addLine(to: CGPoint(x: keyboardWidth, y: plot.maxY))
+        context.stroke(edge, with: .color(MonitorPalette.ink(scheme).opacity(0.16)), lineWidth: 0.5)
+    }
+
+    private var highlightedMidi: Int? {
+        if let playhead {
+            let nearest = samples.min { abs($0.time - playhead) < abs($1.time - playhead) }
+            if let midi = nearest?.midi { return Int(midi.rounded()) }
+        }
+        if let midi = samples.last(where: { $0.midi != nil })?.midi {
+            return Int(midi.rounded())
+        }
+        return nil
+    }
+
     private func dragGesture(in size: CGSize) -> some Gesture {
         DragGesture()
             .onChanged { value in
                 onUserMoved()
-                let plotWidth = max(1, size.width - 54)
+                let plotWidth = max(1, size.width - plotLeading - 8)
                 let plotHeight = max(1, size.height - topInset - bottomInset)
                 let dx = value.translation.width - lastDrag.width
                 let dy = value.translation.height - lastDrag.height

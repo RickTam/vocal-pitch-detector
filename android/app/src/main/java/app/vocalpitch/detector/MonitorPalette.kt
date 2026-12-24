@@ -21,6 +21,11 @@ object MonitorPalette {
     val darkPause = Color(0xFFF0B24A)
     val darkChrome = Color(0xCC1C1F26)
 
+    val lightWhiteKey = Color(0xFFFFFFFF)
+    val lightBlackKey = Color(0xFF2C313A)
+    val darkWhiteKey = Color(0xFFD5D8DD)
+    val darkBlackKey = Color(0xFF252830)
+
     val lightScheme = lightColorScheme(
         primary = lightCurve,
         onPrimary = Color.White,

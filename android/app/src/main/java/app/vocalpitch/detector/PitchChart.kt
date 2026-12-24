@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 @Composable
 fun PitchChart(
@@ -42,6 +44,7 @@ fun PitchChart(
     val gridColor = MaterialTheme.colorScheme.onSurface
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val curveColor = MaterialTheme.colorScheme.primary
+    val canvasColor = MaterialTheme.colorScheme.background
     val labelStyle = TextStyle(color = labelColor, fontSize = 11.sp)
 
     Canvas(
@@ -50,7 +53,7 @@ fun PitchChart(
             .background(MaterialTheme.colorScheme.background)
             .pointerInput(timeOrigin, secondsVisible, midiCenter, semitonesVisible, topInset, bottomInset) {
                 detectTransformGestures { _, pan, zoom, _ ->
-                    val plotWidth = max(1f, size.width - 54.dp.toPx())
+                    val plotWidth = max(1f, size.width - 60.dp.toPx() - 8.dp.toPx())
                     val plotHeight = max(1f, size.height - topInset - bottomInset)
                     val nextOrigin = (timeOrigin - pan.x / plotWidth * secondsVisible).coerceAtLeast(0.0)
                     val nextMidi = (midiCenter + pan.y / plotHeight * semitonesVisible).coerceIn(36.0, 96.0)
@@ -60,9 +63,10 @@ fun PitchChart(
                 }
             },
     ) {
-        val plotLeft = 46.dp.toPx()
+        val keyboardWidth = 54.dp.toPx()
+        val plotLeft = 60.dp.toPx()
         val plotTop = topInset
-        val plotWidth = size.width - 54.dp.toPx()
+        val plotWidth = size.width - plotLeft - 8.dp.toPx()
         val plotHeight = max(1f, size.height - topInset - bottomInset)
         val origin = if (followLive) max(0.0, elapsed - secondsVisible * 0.82) else timeOrigin
         val midiTop = midiCenter + semitonesVisible / 2
@@ -76,27 +80,71 @@ fun PitchChart(
         val midiAtScreenBottom = midiBottom - (size.height - plotTop - plotHeight) / max(rowHeight, 1f)
         val firstMidi = floor(midiAtScreenBottom).toInt()
         val lastMidi = ceil(midiAtScreenTop).toInt()
+        val dark = curveColor == MonitorPalette.darkCurve
+        val whiteKey = if (dark) MonitorPalette.darkWhiteKey else MonitorPalette.lightWhiteKey
+        val blackKey = if (dark) MonitorPalette.darkBlackKey else MonitorPalette.lightBlackKey
+        val highlightMidi = highlightedMidi(samples, playhead)
+        drawRect(
+            canvasColor,
+            topLeft = Offset(0f, plotTop),
+            size = Size(keyboardWidth, plotHeight),
+        )
+        clipRect(left = 0f, top = plotTop, right = keyboardWidth, bottom = plotTop + plotHeight) {
+            for (midi in firstMidi..lastMidi) {
+                val yy = y(midi.toDouble())
+                if (yy < plotTop - rowHeight / 2 || yy > plotTop + plotHeight + rowHeight / 2) continue
+                val black = PitchMath.isBlackKey(midi)
+                val inset = minOf(1f, rowHeight * 0.08f)
+                val keyWidth = if (black) keyboardWidth * 0.62f else keyboardWidth
+                val keyTop = yy - rowHeight / 2 + inset
+                val keyHeight = max(1f, rowHeight - inset * 2)
+                drawRect(
+                    color = if (black) blackKey else whiteKey,
+                    topLeft = Offset(0f, keyTop),
+                    size = Size(keyWidth, keyHeight),
+                )
+                if (highlightMidi == midi) {
+                    drawRect(
+                        color = curveColor.copy(alpha = 0.42f),
+                        topLeft = Offset(0f, keyTop),
+                        size = Size(keyWidth, keyHeight),
+                    )
+                }
+                val isC = ((midi % 12) + 12) % 12 == 0
+                if (rowHeight >= 16.dp.toPx() && (isC || rowHeight >= 34.dp.toPx())) {
+                    val labelPx = rowHeight * 0.42f
+                    val keyLabelStyle = labelStyle.copy(
+                        color = if (black) Color.White.copy(alpha = 0.92f) else MonitorPalette.lightInk.copy(alpha = 0.78f),
+                        fontSize = if (labelPx < 11.sp.toPx()) labelPx.toSp() else 11.sp,
+                    )
+                    val label = textMeasurer.measure(PitchMath.noteName(midi.toDouble()), keyLabelStyle)
+                    val labelX = if (black) keyWidth - label.size.width - 4.dp.toPx() else keyboardWidth - label.size.width - 6.dp.toPx()
+                    drawText(label, topLeft = Offset(labelX, yy - label.size.height / 2f))
+                }
+            }
+        }
+        drawLine(
+            color = gridColor.copy(alpha = 0.16f),
+            start = Offset(keyboardWidth, plotTop),
+            end = Offset(keyboardWidth, plotTop + plotHeight),
+            strokeWidth = 1f,
+        )
         for (midi in firstMidi..lastMidi) {
             val yy = y(midi.toDouble())
             if (PitchMath.isBlackKey(midi)) {
                 drawRect(
                     color = gridColor.copy(alpha = 0.05f),
-                    topLeft = Offset(0f, yy - rowHeight / 2),
-                    size = Size(size.width, rowHeight),
+                    topLeft = Offset(plotLeft, yy - rowHeight / 2),
+                    size = Size(size.width - plotLeft, rowHeight),
                 )
             }
             val isC = ((midi % 12) + 12) % 12 == 0
             drawLine(
                 color = gridColor.copy(alpha = if (isC) 0.28f else 0.1f),
-                start = Offset(0f, yy),
+                start = Offset(plotLeft, yy),
                 end = Offset(size.width, yy),
                 strokeWidth = if (isC) 1.4f else 0.7f,
             )
-            val labelVisible = yy >= plotTop + 8f && yy <= plotTop + plotHeight - 8f
-            if (labelVisible && (isC || semitonesVisible <= 28)) {
-                val label = textMeasurer.measure(PitchMath.noteName(midi.toDouble()), labelStyle)
-                drawText(label, topLeft = Offset(8.dp.toPx(), yy - label.size.height / 2f))
-            }
         }
 
         val firstSecond = floor(origin).toInt()
@@ -151,4 +199,12 @@ fun PitchChart(
             }
         }
     }
+}
+
+private fun highlightedMidi(samples: List<PitchSample>, playhead: Double?): Int? {
+    if (playhead != null) {
+        val nearest = samples.minByOrNull { kotlin.math.abs(it.time - playhead) }
+        nearest?.midi?.let { return it.roundToInt() }
+    }
+    return samples.lastOrNull { it.midi != null }?.midi?.roundToInt()
 }

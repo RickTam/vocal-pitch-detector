@@ -28,4 +28,12 @@ enum MonitorPalette {
     static func playhead(_ scheme: ColorScheme) -> Color {
         record(scheme).opacity(0.9)
     }
+
+    static func whiteKey(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.835, green: 0.847, blue: 0.867) : Color.white
+    }
+
+    static func blackKey(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.145, green: 0.157, blue: 0.180) : Color(red: 0.173, green: 0.192, blue: 0.227)
+    }
 }
