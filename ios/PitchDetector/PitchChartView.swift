@@ -8,6 +8,8 @@ struct PitchChartView: View {
     let elapsed: Double
     var topInset: Double = 10
     var bottomInset: Double = 28
+    var leadingInset: Double = 0
+    var trailingInset: Double = 0
     @Binding var timeOrigin: Double
     @Binding var secondsVisible: Double
     @Binding var midiCenter: Double
@@ -31,7 +33,9 @@ struct PitchChartView: View {
         CGFloat(KeyboardSize.scaledWidth(base: Double(keyboardWidth), semitonesVisible: semitonesVisible))
     }
     private var keyboardHitWidth: CGFloat { max(scaledKeyboardWidth, 36) }
-    private var plotLeading: CGFloat { scaledKeyboardWidth + 6 }
+    private var keyboardOriginX: CGFloat { CGFloat(leadingInset) }
+    private var plotLeading: CGFloat { keyboardOriginX + scaledKeyboardWidth + 6 }
+    private var plotTrailing: CGFloat { CGFloat(trailingInset) + 8 }
 
     var body: some View {
         GeometryReader { proxy in
@@ -57,7 +61,7 @@ struct PitchChartView: View {
         let plot = CGRect(
             x: plotLeading,
             y: topInset,
-            width: max(1, size.width - plotLeading - 8),
+            width: max(1, size.width - plotLeading - plotTrailing),
             height: max(1, size.height - topInset - bottomInset)
         )
         let midiTop = midiCenter + semitonesVisible / 2
@@ -201,6 +205,7 @@ struct PitchChartView: View {
     ) {
         var clipped = context
         let width = scaledKeyboardWidth
+        clipped.translateBy(x: keyboardOriginX, y: 0)
         clipped.clip(to: Path(CGRect(x: 0, y: 0, width: width, height: canvasHeight)))
         clipped.fill(
             Path(CGRect(x: 0, y: 0, width: width, height: canvasHeight)),
@@ -228,8 +233,8 @@ struct PitchChartView: View {
             )
         }
         var edge = Path()
-        edge.move(to: CGPoint(x: width, y: 0))
-        edge.addLine(to: CGPoint(x: width, y: canvasHeight))
+        edge.move(to: CGPoint(x: keyboardOriginX + width, y: 0))
+        edge.addLine(to: CGPoint(x: keyboardOriginX + width, y: canvasHeight))
         context.stroke(edge, with: .color(MonitorPalette.ink(scheme).opacity(0.12)), lineWidth: 0.5)
     }
 
@@ -411,13 +416,13 @@ struct PitchChartView: View {
     private func dragGesture(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                if keyboardGesture || value.startLocation.x <= keyboardHitWidth {
+                if keyboardGesture || (value.startLocation.x >= keyboardOriginX && value.startLocation.x <= keyboardOriginX + keyboardHitWidth) {
                     keyboardGesture = true
                     pressKey(at: value.location.y, in: size)
                     return
                 }
                 onUserMoved()
-                let plotWidth = max(1, size.width - plotLeading - 8)
+                let plotWidth = max(1, size.width - plotLeading - plotTrailing)
                 let plotHeight = max(1, size.height - topInset - bottomInset)
                 let dx = value.translation.width - lastDrag.width
                 let dy = value.translation.height - lastDrag.height

@@ -6,7 +6,11 @@ private struct ShareSheet: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        controller.popoverPresentationController?.sourceView = controller.view
+        controller.popoverPresentationController?.sourceRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+        controller.popoverPresentationController?.permittedArrowDirections = []
+        return controller
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
@@ -16,6 +20,7 @@ struct ContentView: View {
     @StateObject private var engine = PitchEngine()
     @AppStorage("appearancePreference") private var appearanceRaw = AppearancePreference.system.rawValue
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var timeOrigin = 0.0
     @State private var secondsVisible = 8.0
     @State private var showArchive = false
@@ -37,16 +42,23 @@ struct ContentView: View {
         }
     }
 
+    private func usesWideControls(width: CGFloat) -> Bool {
+        horizontalSizeClass == .regular || width >= 450
+    }
+
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
+                let wideControls = usesWideControls(width: proxy.size.width)
                 PitchChartView(
                     samples: engine.chartSamples,
                     playhead: engine.isPlaying ? engine.playhead : nil,
                     followLive: engine.followLive && engine.isSessionActive,
                     elapsed: engine.elapsed,
                     topInset: proxy.safeAreaInsets.top + 8,
-                    bottomInset: proxy.safeAreaInsets.bottom + 8,
+                    bottomInset: proxy.safeAreaInsets.bottom + (wideControls ? 78 : 8),
+                    leadingInset: proxy.safeAreaInsets.leading,
+                    trailingInset: proxy.safeAreaInsets.trailing,
                     timeOrigin: $timeOrigin,
                     secondsVisible: $secondsVisible,
                     midiCenter: $engine.midiCenter,
@@ -63,48 +75,58 @@ struct ContentView: View {
                     onKeyUp: { engine.releaseKey() }
                 )
                 .ignoresSafeArea()
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarVisibility(.visible, for: .navigationBar, .bottomBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showArchive = true
-                    } label: {
-                        Image(systemName: "tray.full")
+                .overlay(alignment: .bottom) {
+                    if wideControls {
+                        wideBottomBar
+                            .padding(.bottom, 12)
                     }
-                    .accessibilityLabel("存档")
                 }
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 1) {
-                        Text(principalTitle)
-                            .font(.system(size: engine.currentHz > 0 ? 26 : 20, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                        Text(principalDetail)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarVisibility(.visible, for: .navigationBar)
+                .toolbarVisibility(wideControls ? .hidden : .visible, for: .bottomBar)
+                .modifier(HorizontalToolbarBars())
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            showArchive = true
+                        } label: {
+                            Image(systemName: "tray.full")
+                        }
+                        .accessibilityLabel("存档")
                     }
-                    .accessibilityElement(children: .combine)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showTools = true
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
+                    ToolbarItem(placement: .principal) {
+                        VStack(spacing: 1) {
+                            Text(principalTitle)
+                                .font(.system(size: engine.currentHz > 0 ? 26 : 20, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                            Text(principalDetail)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
-                    .accessibilityLabel("设置")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        engine.playDemoPhrase()
-                    } label: {
-                        Image(systemName: "waveform")
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            showTools = true
+                        } label: {
+                            Image(systemName: "slider.horizontal.3")
+                        }
+                        .accessibilityLabel("设置")
                     }
-                    .disabled(engine.isSessionActive)
-                    .accessibilityLabel("示例")
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            engine.playDemoPhrase()
+                        } label: {
+                            Image(systemName: "waveform")
+                        }
+                        .disabled(engine.isSessionActive)
+                        .accessibilityLabel("示例")
+                    }
+                    if !wideControls {
+                        bottomToolbar
+                    }
                 }
-                bottomToolbar
             }
         }
         .tint(MonitorPalette.ink(resolvedScheme))
@@ -214,6 +236,48 @@ struct ContentView: View {
             .disabled(engine.isSessionActive || engine.samples.isEmpty)
             .accessibilityLabel("保存")
         }
+    }
+
+    private var wideBottomBar: some View {
+        HStack(spacing: 18) {
+            Button {
+                engine.newTake()
+            } label: {
+                Image(systemName: "plus")
+                    .frame(width: 36, height: 36)
+            }
+            .disabled(engine.isSessionActive)
+            .accessibilityLabel("新建")
+            Button {
+                engine.togglePlayback()
+            } label: {
+                Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                    .frame(width: 36, height: 36)
+            }
+            .disabled(engine.isSessionActive)
+            .accessibilityLabel(engine.isPlaying ? "暂停回放" : "播放")
+            recordButton
+            Button {
+                engine.endSession()
+            } label: {
+                Image(systemName: "stop.fill")
+                    .frame(width: 36, height: 36)
+            }
+            .disabled(!engine.isSessionActive)
+            .accessibilityLabel("结束")
+            Button {
+                engine.saveCurrentTake()
+            } label: {
+                Image(systemName: "square.and.arrow.down")
+                    .frame(width: 36, height: 36)
+            }
+            .disabled(engine.isSessionActive || engine.samples.isEmpty)
+            .accessibilityLabel("保存")
+        }
+        .font(.system(size: 17, weight: .semibold))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar, in: Capsule())
     }
 
     private var recordButton: some View {
@@ -426,6 +490,18 @@ struct ContentView: View {
                 window.rootViewController?.overrideUserInterfaceStyle = style
                 window.rootViewController?.setNeedsStatusBarAppearanceUpdate()
             }
+        }
+    }
+}
+
+/// Keeps the monitor controls on the top and bottom bars.
+/// The outer Duo display otherwise moves them onto a vertical edge bar.
+private struct HorizontalToolbarBars: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 27.1, *) {
+            content.toolbarVerticalBehavior(.disabled)
+        } else {
+            content
         }
     }
 }
