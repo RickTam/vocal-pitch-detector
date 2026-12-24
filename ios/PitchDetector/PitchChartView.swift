@@ -228,8 +228,7 @@ struct PitchChartView: View {
                 rowHeight: rowHeight,
                 width: width,
                 pitchY: y,
-                canvasHeight: canvasHeight,
-                highlighted: highlight == midi
+                canvasHeight: canvasHeight
             )
         }
         var edge = Path()
@@ -315,43 +314,69 @@ struct PitchChartView: View {
         rowHeight: CGFloat,
         width: CGFloat,
         pitchY: (Double) -> CGFloat,
-        canvasHeight: CGFloat,
-        highlighted: Bool
+        canvasHeight: CGFloat
     ) {
         let yy = pitchY(Double(midi))
-        guard width >= 28, yy >= -rowHeight, yy <= canvasHeight + rowHeight else { return }
+        guard width >= 24, yy >= -rowHeight * 2, yy <= canvasHeight + rowHeight * 2 else { return }
         let black = PitchMath.isBlackKey(midi: midi)
+        let key = labelKeyRect(midi: midi, rowHeight: rowHeight, width: width, pitchY: pitchY)
+        guard key.height >= 1, key.maxY >= 0, key.minY <= canvasHeight else { return }
+
+        let horizontalPadding: CGFloat = black ? 1.6 : 3
+        let verticalPadding: CGFloat = 0.5
+        let maxWidth = key.width - horizontalPadding * 2
+        let maxHeight = key.height - verticalPadding * 2
+        guard maxWidth > 6, maxHeight > 6 else { return }
+
         let isC = ((midi % 12) + 12) % 12 == 0
-        let fitted = min(10.5, min(rowHeight * 0.36, black ? width * 0.25 : width * 0.27))
-        // Below this size every key name becomes too small to read, so keep only octave landmarks.
-        let showEveryNote = rowHeight >= 18 && fitted >= 8
-        guard showEveryNote || isC || highlighted else { return }
         let name = PitchMath.noteName(midi: Double(midi))
         let labelColor = black ? Color.white.opacity(0.94) : MonitorPalette.ink(.light).opacity(0.8)
-        let maxWidth = black ? width * 0.74 - 5 : width - 7
-        var fontSize = showEveryNote ? fitted : min(10.5, max(9, width * 0.32))
+        let preferred = min(10.5, min(rowHeight * 0.36, black ? width * 0.25 : width * 0.27))
         let minimumSize: CGFloat = 8
-        var resolved = context.resolve(
-            Text(name)
-                .font(.system(size: fontSize, weight: isC || !showEveryNote ? .semibold : .regular))
-                .foregroundStyle(labelColor)
-        )
-        var textSize = resolved.measure(in: CGSize(width: 80, height: 24))
-        while textSize.width > maxWidth, fontSize > minimumSize {
-            fontSize -= 0.4
-            resolved = context.resolve(
+        let weight: Font.Weight = isC ? .semibold : .regular
+        var fontSize = max(preferred, minimumSize)
+
+        func resolvedLabel(_ size: CGFloat) -> (GraphicsContext.ResolvedText, CGSize) {
+            let resolved = context.resolve(
                 Text(name)
-                    .font(.system(size: fontSize, weight: isC || !showEveryNote ? .semibold : .regular))
+                    .font(.system(size: size, weight: weight))
                     .foregroundStyle(labelColor)
             )
-            textSize = resolved.measure(in: CGSize(width: 80, height: 24))
+            return (resolved, resolved.measure(in: CGSize(width: 80, height: 24)))
         }
-        let maxHeight = showEveryNote
-            ? max(rowHeight * (black ? 1.06 : 1.35), 8)
-            : max(rowHeight * 2.4, 16)
+
+        var (resolved, textSize) = resolvedLabel(fontSize)
+        while (textSize.width > maxWidth || textSize.height > maxHeight), fontSize > minimumSize {
+            fontSize = max(minimumSize, fontSize - 0.4)
+            (resolved, textSize) = resolvedLabel(fontSize)
+        }
+        // Keep the name only when it fits inside this key.
         guard textSize.width <= maxWidth, textSize.height <= maxHeight else { return }
-        let x = black ? width * 0.37 : width - textSize.width / 2 - 3.5
-        context.draw(resolved, at: CGPoint(x: x, y: yy))
+
+        let x = black ? key.midX : key.maxX - horizontalPadding - textSize.width / 2
+        let halfHeight = textSize.height / 2
+        let minY = key.minY + verticalPadding + halfHeight
+        let maxY = key.maxY - verticalPadding - halfHeight
+        let y = min(max(yy, minY), max(minY, maxY))
+        context.draw(resolved, at: CGPoint(x: x, y: y))
+    }
+
+    private func labelKeyRect(
+        midi: Int,
+        rowHeight: CGFloat,
+        width: CGFloat,
+        pitchY: (Double) -> CGFloat
+    ) -> CGRect {
+        if PitchMath.isBlackKey(midi: midi) {
+            let height = max(2, rowHeight * 1.06)
+            let yy = pitchY(Double(midi))
+            return CGRect(x: 0, y: yy - height / 2, width: width * 0.74, height: height)
+        }
+        let span = whiteKeySpan(midi: midi, pitchY: pitchY)
+        let gap = min(0.55, rowHeight * 0.035)
+        let top = span.top + gap
+        let bottom = span.bottom - gap
+        return CGRect(x: 0, y: top, width: width - 0.5, height: max(0, bottom - top))
     }
 
     private func timeLabelStep(pixelsPerSecond: CGFloat, minSpacing: CGFloat) -> Int {

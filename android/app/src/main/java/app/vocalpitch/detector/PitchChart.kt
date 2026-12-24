@@ -219,7 +219,6 @@ fun PitchChart(
                     keyboardWidth = keyboardWidth,
                     textMeasurer = textMeasurer,
                     labelStyle = labelStyle,
-                    highlighted = highlightMidi == midi,
                 )
             }
         }
@@ -433,39 +432,62 @@ private fun DrawScope.drawNoteLabel(
     keyboardWidth: Float,
     textMeasurer: androidx.compose.ui.text.TextMeasurer,
     labelStyle: TextStyle,
-    highlighted: Boolean,
 ) {
-    if (keyboardWidth < 28.dp.toPx()) return
-    if (yy < -rowHeight || yy > canvasHeight + rowHeight) return
+    if (keyboardWidth < 24.dp.toPx()) return
+    if (yy < -rowHeight * 2f || yy > canvasHeight + rowHeight * 2f) return
     val black = PitchMath.isBlackKey(midi)
+    val gap = minOf(0.55f, rowHeight * 0.035f)
+    val keyTop: Float
+    val keyBottom: Float
+    val keyRight: Float
+    if (black) {
+        val height = max(2f, rowHeight * 1.06f)
+        keyTop = yy - height / 2f
+        keyBottom = yy + height / 2f
+        keyRight = keyboardWidth * 0.74f
+    } else {
+        val lower = neighboringWhite(midi, -1)
+        val upper = neighboringWhite(midi, 1)
+        keyTop = yy - ((upper - midi) / 2f) * rowHeight + gap
+        keyBottom = yy + ((midi - lower) / 2f) * rowHeight - gap
+        keyRight = keyboardWidth - 0.5f
+    }
+    if (keyBottom < 0f || keyTop > canvasHeight) return
+
+    val horizontalPadding = if (black) 1.6.dp.toPx() else 3.dp.toPx()
+    val verticalPadding = 0.5.dp.toPx()
+    val maxWidth = keyRight - horizontalPadding * 2f
+    val maxHeight = keyBottom - keyTop - verticalPadding * 2f
+    if (maxWidth <= 6.dp.toPx() || maxHeight <= 6.dp.toPx()) return
+
     val isC = ((midi % 12) + 12) % 12 == 0
-    val fitted = minOf(10.5.sp.toPx(), minOf(rowHeight * 0.36f, keyboardWidth * if (black) 0.25f else 0.27f))
-    // Below this size every key name becomes too small to read, so keep only octave landmarks.
-    val showEveryNote = rowHeight >= 18.dp.toPx() && fitted >= 8.sp.toPx()
-    if (!showEveryNote && !isC && !highlighted) return
     val name = PitchMath.noteName(midi.toDouble())
-    val maxWidth = if (black) keyboardWidth * 0.74f - 5.dp.toPx() else keyboardWidth - 7.dp.toPx()
-    var labelPx = if (showEveryNote) fitted else minOf(10.5.sp.toPx(), maxOf(9.sp.toPx(), keyboardWidth * 0.32f))
+    val preferred = minOf(10.5.sp.toPx(), minOf(rowHeight * 0.36f, keyboardWidth * if (black) 0.25f else 0.27f))
     val minimumPx = 8.sp.toPx()
+    var labelPx = max(preferred, minimumPx)
     var style = labelStyle.copy(
         color = if (black) Color.White.copy(alpha = 0.94f) else MonitorPalette.lightInk.copy(alpha = 0.8f),
         fontSize = labelPx.toSp(),
-        fontWeight = if (isC || !showEveryNote) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
+        fontWeight = if (isC) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
     )
     var label = textMeasurer.measure(name, style)
-    while (label.size.width > maxWidth && labelPx > minimumPx) {
-        labelPx -= 0.4.sp.toPx()
+    while ((label.size.width > maxWidth || label.size.height > maxHeight) && labelPx > minimumPx) {
+        labelPx = max(minimumPx, labelPx - 0.4.sp.toPx())
         style = style.copy(fontSize = labelPx.toSp())
         label = textMeasurer.measure(name, style)
     }
-    val maxHeight = if (showEveryNote) {
-        max(rowHeight * if (black) 1.06f else 1.35f, 8.dp.toPx())
-    } else {
-        max(rowHeight * 2.4f, 16.dp.toPx())
-    }
+    // Keep the name only when it fits inside this key.
     if (label.size.width > maxWidth || label.size.height > maxHeight) return
-    val labelX = if (black) keyboardWidth * 0.37f - label.size.width / 2f else keyboardWidth - label.size.width - 3.5.dp.toPx()
-    drawText(label, topLeft = Offset(labelX, yy - label.size.height / 2f))
+    val labelX = if (black) {
+        keyRight / 2f - label.size.width / 2f
+    } else {
+        keyRight - horizontalPadding - label.size.width
+    }
+    val halfHeight = label.size.height / 2f
+    val minCenter = keyTop + verticalPadding + halfHeight
+    val maxCenter = keyBottom - verticalPadding - halfHeight
+    val centerY = yy.coerceIn(minCenter, max(minCenter, maxCenter))
+    drawText(label, topLeft = Offset(labelX, centerY - halfHeight))
 }
 
 private fun neighboringWhite(midi: Int, direction: Int): Int {

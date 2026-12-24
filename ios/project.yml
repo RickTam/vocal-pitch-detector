@@ -33,6 +33,7 @@ targets:
         NSMicrophoneUsageDescription: 需要使用麦克风来检测唱歌的音高。
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UISupportedInterfaceOrientations~ipad:

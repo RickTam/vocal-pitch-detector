@@ -21,6 +21,8 @@ struct ContentView: View {
     @AppStorage("appearancePreference") private var appearanceRaw = AppearancePreference.system.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var verticalBarsActive = false
+    @State private var windowInsets = EdgeInsets()
     @State private var timeOrigin = 0.0
     @State private var secondsVisible = 8.0
     @State private var showArchive = false
@@ -42,23 +44,37 @@ struct ContentView: View {
         }
     }
 
-    private func usesWideControls(width: CGFloat) -> Bool {
-        horizontalSizeClass == .regular || width >= 450
+    private var usesVerticalBars: Bool { verticalBarsActive }
+
+    private func monitorInsets(proxy: GeometryProxy) -> EdgeInsets {
+        let proxyInsets = proxy.safeAreaInsets
+        if proxyInsets.top + proxyInsets.bottom + proxyInsets.leading + proxyInsets.trailing > 0 {
+            return proxyInsets
+        }
+        return windowInsets
+    }
+
+    private func usesWideControls(size: CGSize) -> Bool {
+        // Duo side bars already hold the actions, so keep the chart clear instead of adding a second bar.
+        if usesVerticalBars { return false }
+        if horizontalSizeClass == .regular { return true }
+        return size.width > size.height && size.width >= 450
     }
 
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
-                let wideControls = usesWideControls(width: proxy.size.width)
+                let wideControls = usesWideControls(size: proxy.size)
+                let insets = monitorInsets(proxy: proxy)
                 PitchChartView(
                     samples: engine.chartSamples,
                     playhead: engine.isPlaying ? engine.playhead : nil,
                     followLive: engine.followLive && engine.isSessionActive,
                     elapsed: engine.elapsed,
-                    topInset: proxy.safeAreaInsets.top + 8,
-                    bottomInset: proxy.safeAreaInsets.bottom + (wideControls ? 78 : 8),
-                    leadingInset: proxy.safeAreaInsets.leading,
-                    trailingInset: proxy.safeAreaInsets.trailing,
+                    topInset: insets.top + 8,
+                    bottomInset: insets.bottom + (wideControls ? 78 : 8),
+                    leadingInset: insets.leading,
+                    trailingInset: insets.trailing,
                     timeOrigin: $timeOrigin,
                     secondsVisible: $secondsVisible,
                     midiCenter: $engine.midiCenter,
@@ -84,7 +100,6 @@ struct ContentView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarVisibility(.visible, for: .navigationBar)
                 .toolbarVisibility(wideControls ? .hidden : .visible, for: .bottomBar)
-                .modifier(HorizontalToolbarBars())
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
@@ -94,6 +109,7 @@ struct ContentView: View {
                         }
                         .accessibilityLabel("存档")
                     }
+                    .duoBarPriority(.low, enabled: usesVerticalBars)
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 1) {
                             Text(principalTitle)
@@ -114,6 +130,7 @@ struct ContentView: View {
                         }
                         .accessibilityLabel("设置")
                     }
+                    .duoBarPriority(.low, enabled: usesVerticalBars)
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             engine.playDemoPhrase()
@@ -123,11 +140,15 @@ struct ContentView: View {
                         .disabled(engine.isSessionActive)
                         .accessibilityLabel("示例")
                     }
+                    .duoBarPriority(.low, enabled: usesVerticalBars)
                     if !wideControls {
                         bottomToolbar
                     }
                 }
             }
+            .ignoresSafeArea()
+            .modifier(VerticalBarState(active: $verticalBarsActive))
+            .background(WindowSafeAreaReader(insets: $windowInsets))
         }
         .tint(MonitorPalette.ink(resolvedScheme))
         .environment(\.colorScheme, resolvedScheme)
@@ -193,6 +214,7 @@ struct ContentView: View {
             .disabled(engine.isSessionActive)
             .accessibilityLabel("新建")
         }
+        .duoBarPriority(.high, enabled: usesVerticalBars)
         ToolbarItem(placement: .bottomBar) {
             Button {
                 engine.togglePlayback()
@@ -202,10 +224,19 @@ struct ContentView: View {
             .disabled(engine.isSessionActive)
             .accessibilityLabel(engine.isPlaying ? "暂停回放" : "播放")
         }
-        if #available(iOS 26.0, *) {
+        .duoBarPriority(.high, enabled: usesVerticalBars)
+        if !usesVerticalBars, #available(iOS 26.0, *) {
             ToolbarSpacer(.flexible, placement: .bottomBar)
         }
-        if #available(iOS 26.0, *) {
+        if usesVerticalBars {
+            ToolbarItem(placement: .bottomBar) {
+                Button(action: engine.toggleRecordPause) {
+                    Image(systemName: recordSymbol)
+                }
+                .accessibilityLabel(recordTitle)
+            }
+            .duoBarPriority(.high, enabled: true)
+        } else if #available(iOS 26.0, *) {
             ToolbarItem(placement: .bottomBar) {
                 recordButton
             }
@@ -215,7 +246,7 @@ struct ContentView: View {
                 recordButton
             }
         }
-        if #available(iOS 26.0, *) {
+        if !usesVerticalBars, #available(iOS 26.0, *) {
             ToolbarSpacer(.flexible, placement: .bottomBar)
         }
         ToolbarItem(placement: .bottomBar) {
@@ -227,6 +258,7 @@ struct ContentView: View {
             .disabled(!engine.isSessionActive)
             .accessibilityLabel("结束")
         }
+        .duoBarPriority(.high, enabled: usesVerticalBars)
         ToolbarItem(placement: .bottomBar) {
             Button {
                 engine.saveCurrentTake()
@@ -236,6 +268,7 @@ struct ContentView: View {
             .disabled(engine.isSessionActive || engine.samples.isEmpty)
             .accessibilityLabel("保存")
         }
+        .duoBarPriority(.high, enabled: usesVerticalBars)
     }
 
     private var wideBottomBar: some View {
@@ -477,6 +510,74 @@ struct ContentView: View {
         }
     }
 
+    private struct VerticalBarState: ViewModifier {
+        @Binding var active: Bool
+
+        func body(content: Content) -> some View {
+            if #available(iOS 27.1, *) {
+                content.modifier(VerticalBarProbe(active: $active))
+            } else {
+                content
+            }
+        }
+    }
+
+    @available(iOS 27.1, *)
+    private struct VerticalBarProbe: ViewModifier {
+        @Environment(\.toolbarVerticalEdge) private var edge
+        @Binding var active: Bool
+
+        func body(content: Content) -> some View {
+            content
+                .onAppear { active = edge != nil }
+                .onChange(of: edge) { _, newEdge in
+                    active = newEdge != nil
+                }
+        }
+    }
+
+    private struct WindowSafeAreaReader: UIViewRepresentable {
+        @Binding var insets: EdgeInsets
+
+        func makeUIView(context: Context) -> SafeAreaView {
+            let view = SafeAreaView()
+            view.onChange = { insets = $0 }
+            return view
+        }
+
+        func updateUIView(_ view: SafeAreaView, context: Context) {
+            view.onChange = { insets = $0 }
+            view.publish()
+        }
+
+        final class SafeAreaView: UIView {
+            var onChange: ((EdgeInsets) -> Void)?
+
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                publish()
+            }
+
+            override func safeAreaInsetsDidChange() {
+                super.safeAreaInsetsDidChange()
+                publish()
+            }
+
+            override func layoutSubviews() {
+                super.layoutSubviews()
+                publish()
+            }
+
+            func publish() {
+                let raw = window?.safeAreaInsets ?? safeAreaInsets
+                let next = EdgeInsets(top: raw.top, leading: raw.left, bottom: raw.bottom, trailing: raw.right)
+                DispatchQueue.main.async { [weak self] in
+                    self?.onChange?(next)
+                }
+            }
+        }
+    }
+
     private func applyWindowStyle() {
         let style: UIUserInterfaceStyle
         switch appearance {
@@ -494,14 +595,26 @@ struct ContentView: View {
     }
 }
 
-/// Keeps the monitor controls on the top and bottom bars.
-/// The outer Duo display otherwise moves them onto a vertical edge bar.
-private struct HorizontalToolbarBars: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 27.1, *) {
-            content.toolbarVerticalBehavior(.disabled)
+private extension ToolbarContent {
+    @ToolbarContentBuilder
+    func duoBarPriority(_ priority: DuoBarPriority, enabled: Bool) -> some ToolbarContent {
+        if enabled, #available(iOS 27.0, *) {
+            visibilityPriority(priority.systemValue)
         } else {
-            content
+            self
+        }
+    }
+}
+
+private enum DuoBarPriority {
+    case low
+    case high
+
+    @available(iOS 27.0, *)
+    var systemValue: ToolbarItemVisibilityPriority {
+        switch self {
+        case .low: .low
+        case .high: .high
         }
     }
 }
