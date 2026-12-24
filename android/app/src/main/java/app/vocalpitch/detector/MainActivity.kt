@@ -9,14 +9,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -25,6 +22,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -41,20 +41,20 @@ class MainActivity : ComponentActivity() {
                 val state by viewModel.state.collectAsState()
                 val permissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
-                ) { granted ->
-                    viewModel.onPermissionResult(granted)
-                }
+                ) { granted -> viewModel.onPermissionResult(granted) }
 
                 PitchScreen(
                     state = state,
-                    onToggle = {
-                        if (state.listening) {
-                            viewModel.stop()
-                        } else {
-                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
+                    onRecord = {
+                        if (state.recording) viewModel.toggleRecording()
+                        else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
-                    onDemo = viewModel::playDemoTone,
+                    onNew = viewModel::newTake,
+                    onPlay = viewModel::togglePlayback,
+                    onSave = viewModel::saveCurrentTake,
+                    onDemo = viewModel::playDemoPhrase,
+                    onOpen = viewModel::open,
+                    onUserMoved = viewModel::userMovedChart,
                 )
             }
         }
@@ -65,16 +65,26 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PitchScreen(
     state: PitchUiState,
-    onToggle: () -> Unit,
+    onRecord: () -> Unit,
+    onNew: () -> Unit,
+    onPlay: () -> Unit,
+    onSave: () -> Unit,
     onDemo: () -> Unit,
+    onOpen: (SavedTake) -> Unit,
+    onUserMoved: () -> Unit,
 ) {
+    var timeOrigin by remember { mutableDoubleStateOf(0.0) }
+    var secondsVisible by remember { mutableDoubleStateOf(8.0) }
+    var midiCenter by remember { mutableDoubleStateOf(64.0) }
+    var semitonesVisible by remember { mutableDoubleStateOf(24.0) }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("音调仪") },
                 actions = {
-                    TextButton(onClick = onToggle) {
-                        Text(if (state.listening) "停止" else "开始")
+                    TextButton(onClick = onRecord) {
+                        Text(if (state.recording) "停止" else "录音")
                     }
                 },
             )
@@ -83,36 +93,58 @@ private fun PitchScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+                .padding(padding),
         ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(state.currentNote, fontSize = 40.sp, fontWeight = FontWeight.SemiBold)
+                Column(modifier = Modifier.padding(start = 12.dp)) {
+                    Text(if (state.currentHz > 0f) String.format("%.1f Hz", state.currentHz) else "等待声音")
+                    Text(state.rangeText, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            PitchChart(
+                samples = state.samples,
+                playhead = state.playhead,
+                followLive = state.followLive && state.recording,
+                elapsed = state.elapsed,
+                timeOrigin = timeOrigin,
+                secondsVisible = secondsVisible,
+                midiCenter = midiCenter,
+                semitonesVisible = semitonesVisible,
+                onViewportChange = { origin, seconds, midi, semitones ->
+                    onUserMoved()
+                    timeOrigin = origin
+                    secondsVisible = seconds
+                    midiCenter = midi
+                    semitonesVisible = semitones
+                },
+                modifier = Modifier.weight(1f),
+            )
             Text(
-                text = if (state.voiced) state.noteName else "—",
-                fontSize = 88.sp,
-                fontWeight = FontWeight.SemiBold,
+                state.statusText,
+                modifier = Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.bodySmall,
             )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = if (state.voiced) String.format("%.1f Hz", state.frequencyHz) else "等待声音",
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Spacer(Modifier.height(24.dp))
-            LinearProgressIndicator(
-                progress = { ((state.cents + 50f) / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (state.voiced) String.format("%+.0f cents", state.cents) else " ",
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(state.statusText, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(24.dp))
-            Button(onClick = onDemo) {
-                Text("试音 A4")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                TextButton(onClick = onNew) { Text("新建") }
+                TextButton(onClick = onPlay, enabled = !state.recording) {
+                    Text(if (state.playing) "暂停" else "播放")
+                }
+                TextButton(onClick = onSave, enabled = !state.recording && state.samples.isNotEmpty()) { Text("保存") }
+                TextButton(onClick = onDemo) { Text("示例") }
+            }
+            state.savedTakes.take(3).forEach { take ->
+                TextButton(onClick = { onOpen(take) }) { Text(take.title) }
             }
         }
     }

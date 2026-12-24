@@ -2,58 +2,107 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var engine = PitchEngine()
+    @State private var timeOrigin = 0.0
+    @State private var secondsVisible = 8.0
+    @State private var showArchive = false
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 28) {
-                Spacer()
-                Text(engine.display.voiced ? engine.display.noteName : "—")
-                    .font(.system(size: 96, weight: .semibold, design: .rounded))
-                    .contentTransition(.numericText())
-                Text(engine.display.voiced ? String(format: "%.1f Hz", engine.display.frequencyHz) : "等待声音")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                centsMeter
-                Text(engine.statusText)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Spacer()
+            VStack(spacing: 0) {
+                header
+                PitchChartView(
+                    samples: engine.samples,
+                    playhead: engine.playhead,
+                    followLive: engine.followLive && engine.isRecording,
+                    elapsed: engine.elapsed,
+                    timeOrigin: $timeOrigin,
+                    secondsVisible: $secondsVisible,
+                    midiCenter: $engine.midiCenter,
+                    semitonesVisible: $engine.semitonesVisible,
+                    onUserMoved: { engine.followLive = false }
+                )
+                footer
             }
-            .padding()
             .navigationTitle("音调仪")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("存档") { showArchive = true }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(engine.isListening ? "停止" : "开始") {
-                        engine.toggleListening()
+                    Button(engine.isRecording ? "停止" : "录音") {
+                        engine.toggleRecording()
                     }
                 }
-                ToolbarItem(placement: .bottomBar) {
-                    Button("试音 A4") {
-                        engine.playDemoTone()
-                    }
-                }
+            }
+            .sheet(isPresented: $showArchive) {
+                archiveSheet
             }
         }
     }
 
-    private var centsMeter: some View {
-        let cents = engine.display.voiced ? engine.display.cents : 0
-        return VStack(spacing: 8) {
-            GeometryReader { proxy in
-                let width = proxy.size.width
-                let x = width / 2 + CGFloat(cents / 50) * (width / 2 - 12)
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(.quaternary)
-                    Capsule()
-                        .fill(.primary)
-                        .frame(width: 4, height: 28)
-                        .offset(x: x - 2)
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(engine.currentNote)
+                .font(.system(size: 42, weight: .semibold, design: .rounded))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(engine.currentHz > 0 ? String(format: "%.1f Hz", engine.currentHz) : "等待声音")
+                    .font(.subheadline)
+                Text(engine.currentHz > 0 ? String(format: "%+.0f 音分", engine.currentCents) : " ")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(engine.rangeText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+    }
+
+    private var footer: some View {
+        VStack(spacing: 8) {
+            Text(engine.statusText)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("新建") { engine.newTake() }
+                Spacer()
+                Button(engine.isPlaying ? "暂停" : "播放") { engine.togglePlayback() }
+                    .disabled(engine.isRecording)
+                Spacer()
+                Button("保存") { engine.saveCurrentTake() }
+                    .disabled(engine.isRecording || engine.samples.isEmpty)
+                Spacer()
+                Button("示例") { engine.playDemoPhrase() }
+            }
+            .padding(.horizontal)
+        }
+        .padding(.vertical, 10)
+    }
+
+    private var archiveSheet: some View {
+        NavigationStack {
+            List(engine.savedTakes) { take in
+                Button {
+                    engine.open(take)
+                    showArchive = false
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(take.title)
+                        Text(take.createdAt.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
-            .frame(height: 28)
-            Text(engine.display.voiced ? String(format: "%+.0f cents", engine.display.cents) : " ")
-                .font(.headline.monospacedDigit())
+            .navigationTitle("练声记录")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { showArchive = false }
+                }
+            }
         }
     }
 }

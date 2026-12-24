@@ -1,19 +1,25 @@
 # vocal-pitch-detector
 
-跨平台音调仪。音高算法共用一份 C 核心，iOS 和 Android 各自做原生界面。
+唱歌用的音调仪。对着麦克风清唱，屏幕上实时画出音调曲线：横轴是时间，纵轴是音名，每一格是一个半音。可以看音准、气息是否稳住，以及颤音的起伏。
+
+音高算法共用一份 C 核心，iOS 用 SwiftUI，Android 用 Compose。
+
+## 现在能做的
+
+- 录音时实时绘制音调曲线
+- 显示当前音名、频率、音分和本次音域
+- 停止后播放回看，曲线上有播放位置
+- 左右上下拖动，双指缩放
+- 保存练声记录并重新打开
+
+节拍器、声谱图、导入音频文件还没有做。
 
 ## 工程结构
 
 ```text
-core/       共用音高检测：YIN、平滑、Hz → 音名/音分
-ios/        SwiftUI App，系统控件交给系统处理
+core/       共用音高检测
+ios/        SwiftUI App
 android/    Jetpack Compose App
-```
-
-数据流：
-
-```text
-麦克风 → 各端采音 → core 算出频率/音名/音分 → 各端界面显示
 ```
 
 ## 共用核心
@@ -26,15 +32,7 @@ cmake --build core/build
 
 ## iOS
 
-用 Xcode 打开 `ios/PitchDetector.xcodeproj`，或：
-
-```bash
-cd ios
-xcodegen generate
-xcodebuild -scheme PitchDetector -destination 'platform=iOS Simulator,name=iPhone 27.2' build
-```
-
-最低系统 iOS 18。导航栏和按钮使用系统控件，不手绘液态玻璃。
+用 Xcode 打开 `ios/PitchDetector.xcodeproj`。最低系统 iOS 18。导航栏和按钮使用系统控件。
 
 ## Android
 

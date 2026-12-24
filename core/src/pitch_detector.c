@@ -209,10 +209,10 @@ PitchReading pitch_detector_process(PitchDetector *detector, const float *sample
     if (detector->smoothed_hz <= 0.0f) {
         detector->smoothed_hz = frequency;
     } else {
-        detector->smoothed_hz = detector->smoothed_hz * 0.65f + frequency * 0.35f;
+        detector->smoothed_hz = detector->smoothed_hz * 0.2f + frequency * 0.8f;
     }
     detector->voiced_frames += 1;
-    if (detector->voiced_frames < 2) {
+    if (detector->voiced_frames < 1) {
         return reading;
     }
 

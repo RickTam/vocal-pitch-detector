@@ -7,10 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		07F6CB8045117F97B45836C3 /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F486208A059542DD0C0D973 /* SessionStore.swift */; };
 		0FE8B33326BB3FCB789C9DFE /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 399E69C06FBF93DA62EF2F21 /* ContentView.swift */; };
+		3383347076091EC8DA9138B3 /* PitchChartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CB456D44B3D8B2D5AC2FFF6 /* PitchChartView.swift */; };
 		870AEFF3EDFD3395C6431FD2 /* pitch_detector.c in Sources */ = {isa = PBXBuildFile; fileRef = E6F7C588808802E6F073004A /* pitch_detector.c */; };
 		A493F2F5559AC2157A7556D2 /* PitchEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34906E7282F16F96611F8FF3 /* PitchEngine.swift */; };
 		AA17A945353AA63CF2E48403 /* PitchDetectorApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09D046E9D3B669F2B8521F2C /* PitchDetectorApp.swift */; };
+		F4266A044E557F87DD6DEC94 /* PitchModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F3CD932F6BB21FC264913E6 /* PitchModels.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -18,8 +21,11 @@
 		09D046E9D3B669F2B8521F2C /* PitchDetectorApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchDetectorApp.swift; sourceTree = "<group>"; };
 		34906E7282F16F96611F8FF3 /* PitchEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchEngine.swift; sourceTree = "<group>"; };
 		399E69C06FBF93DA62EF2F21 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		4F486208A059542DD0C0D973 /* SessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStore.swift; sourceTree = "<group>"; };
 		54E2D3896BC03CF76FCB2B65 /* PitchDetector.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PitchDetector.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5F3CD932F6BB21FC264913E6 /* PitchModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchModels.swift; sourceTree = "<group>"; };
 		64370A2A4E90DC66BBFDF15F /* PitchDetector-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "PitchDetector-Bridging-Header.h"; sourceTree = "<group>"; };
+		7CB456D44B3D8B2D5AC2FFF6 /* PitchChartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchChartView.swift; sourceTree = "<group>"; };
 		9FBAC1DDFF58B25E88C09950 /* pitch_detector.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = pitch_detector.h; sourceTree = "<group>"; };
 		E6F7C588808802E6F073004A /* pitch_detector.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = pitch_detector.c; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -47,9 +53,12 @@
 			children = (
 				399E69C06FBF93DA62EF2F21 /* ContentView.swift */,
 				084A952B0461BAC3E1037DA7 /* Info.plist */,
+				7CB456D44B3D8B2D5AC2FFF6 /* PitchChartView.swift */,
 				64370A2A4E90DC66BBFDF15F /* PitchDetector-Bridging-Header.h */,
 				09D046E9D3B669F2B8521F2C /* PitchDetectorApp.swift */,
 				34906E7282F16F96611F8FF3 /* PitchEngine.swift */,
+				5F3CD932F6BB21FC264913E6 /* PitchModels.swift */,
+				4F486208A059542DD0C0D973 /* SessionStore.swift */,
 			);
 			path = PitchDetector;
 			sourceTree = "<group>";
@@ -144,8 +153,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				0FE8B33326BB3FCB789C9DFE /* ContentView.swift in Sources */,
+				3383347076091EC8DA9138B3 /* PitchChartView.swift in Sources */,
 				AA17A945353AA63CF2E48403 /* PitchDetectorApp.swift in Sources */,
 				A493F2F5559AC2157A7556D2 /* PitchEngine.swift in Sources */,
+				F4266A044E557F87DD6DEC94 /* PitchModels.swift in Sources */,
+				07F6CB8045117F97B45836C3 /* SessionStore.swift in Sources */,
 				870AEFF3EDFD3395C6431FD2 /* pitch_detector.c in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

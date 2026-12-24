@@ -1,0 +1,34 @@
+package app.vocalpitch.detector
+
+import kotlin.math.log2
+import kotlin.math.roundToInt
+
+data class PitchSample(
+    val time: Double,
+    val midi: Double?,
+)
+
+data class SavedTake(
+    val id: String,
+    val title: String,
+    val createdAt: Long,
+    val samples: List<PitchSample>,
+    val audioFileName: String,
+)
+
+object PitchMath {
+    private val noteNames = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+
+    fun midi(fromHz: Float): Double = 69.0 + 12.0 * log2(fromHz / 440.0)
+
+    fun noteName(midi: Double): String {
+        val nearest = midi.roundToInt()
+        val index = ((nearest % 12) + 12) % 12
+        val octave = nearest / 12 - 1
+        return "${noteNames[index]}$octave"
+    }
+
+    fun isBlackKey(midi: Int): Boolean = ((midi % 12) + 12) % 12 in setOf(1, 3, 6, 8, 10)
+
+    fun cents(midi: Double): Double = (midi - midi.roundToInt()) * 100.0
+}
