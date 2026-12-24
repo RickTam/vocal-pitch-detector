@@ -199,28 +199,16 @@ struct PitchChartView: View {
         )
         let highlight = highlightedMidi
         let detailed = rowHeight >= 12
-        for midi in firstMidi...lastMidi where !PitchMath.isBlackKey(midi: midi) {
+        let drawFirst = firstMidi - 2
+        let drawLast = lastMidi + 2
+        for midi in drawFirst...drawLast where !PitchMath.isBlackKey(midi: midi) {
             drawWhiteKey(context: clipped, midi: midi, rowHeight: rowHeight, pitchY: y, canvasHeight: canvasHeight, highlighted: highlight == midi, detailed: detailed)
         }
-        for midi in firstMidi...lastMidi where PitchMath.isBlackKey(midi: midi) {
+        for midi in drawFirst...drawLast where PitchMath.isBlackKey(midi: midi) {
             drawBlackKey(context: clipped, midi: midi, rowHeight: rowHeight, pitchY: y, canvasHeight: canvasHeight, highlighted: highlight == midi, detailed: detailed)
         }
-        for midi in firstMidi...lastMidi {
-            let yy = y(Double(midi))
-            if yy < -rowHeight / 2 || yy > canvasHeight + rowHeight / 2 { continue }
-            let black = PitchMath.isBlackKey(midi: midi)
-            let isC = ((midi % 12) + 12) % 12 == 0
-            if rowHeight >= 16, width >= 34, isC || rowHeight >= 34 {
-                let keyWidth = black ? width * 0.64 : width - 1
-                let fontSize = min(11, min(rowHeight * 0.42, width * 0.28))
-                let labelColor = black ? Color.white.opacity(0.92) : MonitorPalette.ink(.light).opacity(0.78)
-                clipped.draw(
-                    Text(PitchMath.noteName(midi: Double(midi)))
-                        .font(.system(size: fontSize, weight: isC ? .semibold : .regular))
-                        .foregroundStyle(labelColor),
-                    at: CGPoint(x: black ? keyWidth - max(10, fontSize + 2) : width - max(12, fontSize + 4), y: yy)
-                )
-            }
+        for midi in drawFirst...drawLast {
+            drawNoteLabel(context: clipped, midi: midi, rowHeight: rowHeight, width: width, pitchY: y, canvasHeight: canvasHeight)
         }
         var edge = Path()
         edge.move(to: CGPoint(x: width, y: 0))
@@ -237,11 +225,13 @@ struct PitchChartView: View {
         highlighted: Bool,
         detailed: Bool
     ) {
-        let yy = pitchY(Double(midi))
-        if yy < -rowHeight / 2 || yy > canvasHeight + rowHeight / 2 { return }
+        let span = whiteKeySpan(midi: midi, pitchY: pitchY)
         let gap = min(0.55, rowHeight * 0.035)
-        let key = CGRect(x: 0, y: yy - rowHeight / 2 + gap, width: scaledKeyboardWidth - 0.5, height: max(1, rowHeight - gap * 2))
-        let radius = detailed ? min(1.2, key.height * 0.1) : 0
+        let top = span.top + gap
+        let bottom = span.bottom - gap
+        guard bottom - top >= 1, bottom >= 0, top <= canvasHeight else { return }
+        let key = CGRect(x: 0, y: top, width: scaledKeyboardWidth - 0.5, height: bottom - top)
+        let radius = detailed ? min(1.2, key.height * 0.08) : 0
         let path = keyPath(key, radius: radius)
         context.fill(
             path,
@@ -274,28 +264,15 @@ struct PitchChartView: View {
         detailed: Bool
     ) {
         let yy = pitchY(Double(midi))
-        if yy < -rowHeight / 2 || yy > canvasHeight + rowHeight / 2 { return }
-        let gap = min(0.55, rowHeight * 0.035)
-        let bed = CGRect(x: 0, y: yy - rowHeight / 2 + gap, width: scaledKeyboardWidth - 0.5, height: max(1, rowHeight - gap * 2))
-        let bedRadius = detailed ? min(1.2, bed.height * 0.1) : 0
-        context.fill(
-            keyPath(bed, radius: bedRadius),
-            with: .color(MonitorPalette.whiteKeyFront(scheme))
-        )
-        if detailed {
-            var seam = Path()
-            seam.move(to: CGPoint(x: bed.minX, y: bed.maxY - 0.4))
-            seam.addLine(to: CGPoint(x: bed.maxX - bedRadius, y: bed.maxY - 0.4))
-            context.stroke(seam, with: .color(MonitorPalette.whiteKeySeam(scheme).opacity(0.28)), lineWidth: 0.5)
-        }
-        let inset = min(1.1, rowHeight * 0.1)
+        let height = max(2, rowHeight * 0.62)
         let key = CGRect(
             x: 0,
-            y: yy - rowHeight / 2 + inset,
-            width: scaledKeyboardWidth * 0.62,
-            height: max(1, rowHeight - inset * 2)
+            y: yy - height / 2,
+            width: scaledKeyboardWidth * 0.66,
+            height: height
         )
-        let radius = detailed ? min(1.1, key.height * 0.12) : 0
+        guard key.maxY >= 0, key.minY <= canvasHeight else { return }
+        let radius = detailed ? min(1.1, key.height * 0.16) : 0
         let path = keyPath(key, radius: radius)
         context.fill(
             path,
@@ -308,6 +285,58 @@ struct PitchChartView: View {
         if highlighted {
             context.fill(path, with: .color(MonitorPalette.curve(scheme).opacity(pressedMidi == midi ? 0.7 : 0.46)))
         }
+    }
+
+    private func drawNoteLabel(
+        context: GraphicsContext,
+        midi: Int,
+        rowHeight: CGFloat,
+        width: CGFloat,
+        pitchY: (Double) -> CGFloat,
+        canvasHeight: CGFloat
+    ) {
+        let yy = pitchY(Double(midi))
+        guard rowHeight >= 11, width >= 28, yy >= -rowHeight, yy <= canvasHeight + rowHeight else { return }
+        let black = PitchMath.isBlackKey(midi: midi)
+        let isC = ((midi % 12) + 12) % 12 == 0
+        let name = PitchMath.noteName(midi: Double(midi))
+        let labelColor = black ? Color.white.opacity(0.94) : MonitorPalette.ink(.light).opacity(0.8)
+        let maxWidth = black ? width * 0.66 - 5 : width - 7
+        var fontSize = min(10.5, min(rowHeight * 0.36, black ? width * 0.23 : width * 0.27))
+        var resolved = context.resolve(
+            Text(name)
+                .font(.system(size: fontSize, weight: isC ? .semibold : .regular))
+                .foregroundStyle(labelColor)
+        )
+        var textSize = resolved.measure(in: CGSize(width: 80, height: 24))
+        while textSize.width > maxWidth, fontSize > 6.4 {
+            fontSize -= 0.4
+            resolved = context.resolve(
+                Text(name)
+                    .font(.system(size: fontSize, weight: isC ? .semibold : .regular))
+                    .foregroundStyle(labelColor)
+            )
+            textSize = resolved.measure(in: CGSize(width: 80, height: 24))
+        }
+        guard textSize.width <= maxWidth, textSize.height <= max(rowHeight * (black ? 0.62 : 1.35), 8) else { return }
+        let x = black ? width * 0.33 : width - textSize.width / 2 - 3.5
+        context.draw(resolved, at: CGPoint(x: x, y: yy))
+    }
+
+    private func whiteKeySpan(midi: Int, pitchY: (Double) -> CGFloat) -> (top: CGFloat, bottom: CGFloat) {
+        let lower = neighboringWhite(midi, direction: -1)
+        let upper = neighboringWhite(midi, direction: 1)
+        let topMidi = (Double(midi) + Double(upper)) / 2
+        let bottomMidi = (Double(midi) + Double(lower)) / 2
+        return (pitchY(topMidi), pitchY(bottomMidi))
+    }
+
+    private func neighboringWhite(_ midi: Int, direction: Int) -> Int {
+        var next = midi + direction
+        while PitchMath.isBlackKey(midi: next) {
+            next += direction
+        }
+        return next
     }
 
     private func keyPath(_ key: CGRect, radius: CGFloat) -> Path {

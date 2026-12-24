@@ -179,13 +179,16 @@ fun PitchChart(
         )
         clipRect(left = 0f, top = 0f, right = keyboardWidth, bottom = size.height) {
             val detailed = rowHeight >= 12.dp.toPx()
-            for (midi in firstMidi..lastMidi) {
+            val drawFirst = firstMidi - 2
+            val drawLast = lastMidi + 2
+            for (midi in drawFirst..drawLast) {
                 if (PitchMath.isBlackKey(midi)) continue
                 drawWhiteKey(
-                    yy = y(midi.toDouble()),
+                    midi = midi,
                     rowHeight = rowHeight,
                     canvasHeight = size.height,
                     keyboardWidth = keyboardWidth,
+                    y = { midi -> y(midi) },
                     dark = dark,
                     highlighted = highlightMidi == midi,
                     pressed = pressedMidi == midi,
@@ -193,7 +196,7 @@ fun PitchChart(
                     curveColor = curveColor,
                 )
             }
-            for (midi in firstMidi..lastMidi) {
+            for (midi in drawFirst..drawLast) {
                 if (!PitchMath.isBlackKey(midi)) continue
                 drawBlackKey(
                     yy = y(midi.toDouble()),
@@ -207,22 +210,16 @@ fun PitchChart(
                     curveColor = curveColor,
                 )
             }
-            for (midi in firstMidi..lastMidi) {
-                val yy = y(midi.toDouble())
-                if (yy < -rowHeight / 2 || yy > size.height + rowHeight / 2) continue
-                val black = PitchMath.isBlackKey(midi)
-                val isC = ((midi % 12) + 12) % 12 == 0
-                if (rowHeight >= 16.dp.toPx() && keyboardWidth >= 34.dp.toPx() && (isC || rowHeight >= 34.dp.toPx())) {
-                    val keyWidth = if (black) keyboardWidth * 0.64f else keyboardWidth - 1f
-                    val labelPx = minOf(rowHeight * 0.42f, keyboardWidth * 0.28f)
-                    val keyLabelStyle = labelStyle.copy(
-                        color = if (black) Color.White.copy(alpha = 0.92f) else MonitorPalette.lightInk.copy(alpha = 0.78f),
-                        fontSize = if (labelPx < 11.sp.toPx()) labelPx.toSp() else 11.sp,
-                    )
-                    val label = textMeasurer.measure(PitchMath.noteName(midi.toDouble()), keyLabelStyle)
-                    val labelX = if (black) keyWidth - label.size.width - 4.dp.toPx() else keyboardWidth - label.size.width - 6.dp.toPx()
-                    drawText(label, topLeft = Offset(labelX, yy - label.size.height / 2f))
-                }
+            for (midi in drawFirst..drawLast) {
+                drawNoteLabel(
+                    midi = midi,
+                    yy = y(midi.toDouble()),
+                    rowHeight = rowHeight,
+                    canvasHeight = size.height,
+                    keyboardWidth = keyboardWidth,
+                    textMeasurer = textMeasurer,
+                    labelStyle = labelStyle,
+                )
             }
         }
         drawLine(
@@ -343,23 +340,26 @@ fun PitchChart(
 }
 
 private fun DrawScope.drawWhiteKey(
-    yy: Float,
+    midi: Int,
     rowHeight: Float,
     canvasHeight: Float,
     keyboardWidth: Float,
+    y: (Double) -> Float,
     dark: Boolean,
     highlighted: Boolean,
     pressed: Boolean,
     detailed: Boolean,
     curveColor: Color,
 ) {
-    if (yy < -rowHeight / 2 || yy > canvasHeight + rowHeight / 2) return
+    val lower = neighboringWhite(midi, -1)
+    val upper = neighboringWhite(midi, 1)
     val gap = minOf(0.55f, rowHeight * 0.035f)
     val left = 0f
-    val top = yy - rowHeight / 2 + gap
+    val top = y((midi + upper) / 2.0) + gap
     val right = keyboardWidth - 0.5f
-    val bottom = top + max(1f, rowHeight - gap * 2)
-    val radius = if (detailed) minOf(1.2f, (bottom - top) * 0.1f) else 0f
+    val bottom = y((midi + lower) / 2.0) - gap
+    if (bottom - top < 1f || bottom < 0f || top > canvasHeight) return
+    val radius = if (detailed) minOf(1.2f, (bottom - top) * 0.08f) else 0f
     val path = keyPath(left, top, right, bottom, radius)
     drawPath(
         path,
@@ -393,26 +393,13 @@ private fun DrawScope.drawBlackKey(
     detailed: Boolean,
     curveColor: Color,
 ) {
-    if (yy < -rowHeight / 2 || yy > canvasHeight + rowHeight / 2) return
-    val gap = minOf(0.55f, rowHeight * 0.035f)
-    val bedTop = yy - rowHeight / 2 + gap
-    val bedBottom = bedTop + max(1f, rowHeight - gap * 2)
-    val bedRight = keyboardWidth - 0.5f
-    val bedRadius = if (detailed) minOf(1.2f, (bedBottom - bedTop) * 0.1f) else 0f
-    drawPath(
-        keyPath(0f, bedTop, bedRight, bedBottom, bedRadius),
-        if (dark) MonitorPalette.darkWhiteKeyFront else MonitorPalette.lightWhiteKeyFront,
-    )
-    if (detailed) {
-        val seam = if (dark) MonitorPalette.darkWhiteKeySeam else MonitorPalette.lightWhiteKeySeam
-        drawLine(seam.copy(alpha = 0.28f), Offset(0f, bedBottom - 0.4f), Offset(bedRight - bedRadius, bedBottom - 0.4f), 0.5f)
-    }
-    val inset = minOf(1.1f, rowHeight * 0.1f)
+    val height = max(2f, rowHeight * 0.62f)
     val left = 0f
-    val top = yy - rowHeight / 2 + inset
-    val right = keyboardWidth * 0.62f
-    val bottom = top + max(1f, rowHeight - inset * 2)
-    val radius = if (detailed) minOf(1.1f, (bottom - top) * 0.12f) else 0f
+    val top = yy - height / 2f
+    val right = keyboardWidth * 0.66f
+    val bottom = top + height
+    if (bottom < 0f || top > canvasHeight) return
+    val radius = if (detailed) minOf(1.1f, (bottom - top) * 0.16f) else 0f
     val path = keyPath(left, top, right, bottom, radius)
     drawPath(
         path,
@@ -428,6 +415,45 @@ private fun DrawScope.drawBlackKey(
     if (highlighted) {
         drawPath(path, curveColor.copy(alpha = if (pressed) 0.7f else 0.46f))
     }
+}
+
+private fun DrawScope.drawNoteLabel(
+    midi: Int,
+    yy: Float,
+    rowHeight: Float,
+    canvasHeight: Float,
+    keyboardWidth: Float,
+    textMeasurer: androidx.compose.ui.text.TextMeasurer,
+    labelStyle: TextStyle,
+) {
+    if (rowHeight < 11.dp.toPx() || keyboardWidth < 28.dp.toPx()) return
+    if (yy < -rowHeight || yy > canvasHeight + rowHeight) return
+    val black = PitchMath.isBlackKey(midi)
+    val isC = ((midi % 12) + 12) % 12 == 0
+    val name = PitchMath.noteName(midi.toDouble())
+    val maxWidth = if (black) keyboardWidth * 0.66f - 5.dp.toPx() else keyboardWidth - 7.dp.toPx()
+    var labelPx = minOf(10.5.sp.toPx(), minOf(rowHeight * 0.36f, keyboardWidth * if (black) 0.23f else 0.27f))
+    var style = labelStyle.copy(
+        color = if (black) Color.White.copy(alpha = 0.94f) else MonitorPalette.lightInk.copy(alpha = 0.8f),
+        fontSize = labelPx.toSp(),
+        fontWeight = if (isC) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
+    )
+    var label = textMeasurer.measure(name, style)
+    while (label.size.width > maxWidth && labelPx > 6.4.sp.toPx()) {
+        labelPx -= 0.4.sp.toPx()
+        style = style.copy(fontSize = labelPx.toSp())
+        label = textMeasurer.measure(name, style)
+    }
+    val maxHeight = max(rowHeight * if (black) 0.62f else 1.35f, 8.dp.toPx())
+    if (label.size.width > maxWidth || label.size.height > maxHeight) return
+    val labelX = if (black) keyboardWidth * 0.33f - label.size.width / 2f else keyboardWidth - label.size.width - 3.5.dp.toPx()
+    drawText(label, topLeft = Offset(labelX, yy - label.size.height / 2f))
+}
+
+private fun neighboringWhite(midi: Int, direction: Int): Int {
+    var next = midi + direction
+    while (PitchMath.isBlackKey(next)) next += direction
+    return next
 }
 
 private fun keyPath(left: Float, top: Float, right: Float, bottom: Float, radius: Float): Path {
