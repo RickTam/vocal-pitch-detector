@@ -11,6 +11,7 @@
 		0FE8B33326BB3FCB789C9DFE /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 399E69C06FBF93DA62EF2F21 /* ContentView.swift */; };
 		3383347076091EC8DA9138B3 /* PitchChartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CB456D44B3D8B2D5AC2FFF6 /* PitchChartView.swift */; };
 		870AEFF3EDFD3395C6431FD2 /* pitch_detector.c in Sources */ = {isa = PBXBuildFile; fileRef = E6F7C588808802E6F073004A /* pitch_detector.c */; };
+		A08B795E0208812CFE9222E8 /* MonitorPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15C1FC282269FEFD165C6A99 /* MonitorPalette.swift */; };
 		A493F2F5559AC2157A7556D2 /* PitchEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34906E7282F16F96611F8FF3 /* PitchEngine.swift */; };
 		AA17A945353AA63CF2E48403 /* PitchDetectorApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09D046E9D3B669F2B8521F2C /* PitchDetectorApp.swift */; };
 		C05EC8D5E44C2CF49792EE59 /* AppearancePreference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B921B9A26828048D6A5FA8C /* AppearancePreference.swift */; };
@@ -20,6 +21,7 @@
 /* Begin PBXFileReference section */
 		084A952B0461BAC3E1037DA7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		09D046E9D3B669F2B8521F2C /* PitchDetectorApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchDetectorApp.swift; sourceTree = "<group>"; };
+		15C1FC282269FEFD165C6A99 /* MonitorPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorPalette.swift; sourceTree = "<group>"; };
 		1B921B9A26828048D6A5FA8C /* AppearancePreference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearancePreference.swift; sourceTree = "<group>"; };
 		34906E7282F16F96611F8FF3 /* PitchEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchEngine.swift; sourceTree = "<group>"; };
 		399E69C06FBF93DA62EF2F21 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -56,6 +58,7 @@
 				1B921B9A26828048D6A5FA8C /* AppearancePreference.swift */,
 				399E69C06FBF93DA62EF2F21 /* ContentView.swift */,
 				084A952B0461BAC3E1037DA7 /* Info.plist */,
+				15C1FC282269FEFD165C6A99 /* MonitorPalette.swift */,
 				7CB456D44B3D8B2D5AC2FFF6 /* PitchChartView.swift */,
 				64370A2A4E90DC66BBFDF15F /* PitchDetector-Bridging-Header.h */,
 				09D046E9D3B669F2B8521F2C /* PitchDetectorApp.swift */,
@@ -157,6 +160,7 @@
 			files = (
 				C05EC8D5E44C2CF49792EE59 /* AppearancePreference.swift in Sources */,
 				0FE8B33326BB3FCB789C9DFE /* ContentView.swift in Sources */,
+				A08B795E0208812CFE9222E8 /* MonitorPalette.swift in Sources */,
 				3383347076091EC8DA9138B3 /* PitchChartView.swift in Sources */,
 				AA17A945353AA63CF2E48403 /* PitchDetectorApp.swift in Sources */,
 				A493F2F5559AC2157A7556D2 /* PitchEngine.swift in Sources */,
@@ -236,6 +240,7 @@
 					"$(SRCROOT)/../core/include",
 				);
 				INFOPLIST_FILE = PitchDetector/Info.plist;
+				INFOPLIST_KEY_UIViewControllerBasedStatusBarAppearance = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -322,6 +327,7 @@
 					"$(SRCROOT)/../core/include",
 				);
 				INFOPLIST_FILE = PitchDetector/Info.plist;
+				INFOPLIST_KEY_UIViewControllerBasedStatusBarAppearance = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

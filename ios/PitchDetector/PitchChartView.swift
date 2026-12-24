@@ -11,6 +11,7 @@ struct PitchChartView: View {
     @Binding var secondsVisible: Double
     @Binding var midiCenter: Double
     @Binding var semitonesVisible: Double
+    var scheme: ColorScheme
     var onUserMoved: () -> Void
     @State private var lastDrag = CGSize.zero
     @State private var lastScale = 1.0
@@ -20,7 +21,7 @@ struct PitchChartView: View {
             Canvas { context, size in
                 draw(context: context, size: size)
             }
-            .background(Color(.systemBackground))
+            .background(MonitorPalette.canvas(scheme))
             .gesture(dragGesture(in: proxy.size))
             .simultaneousGesture(zoomGesture)
         }
@@ -61,17 +62,17 @@ struct PitchChartView: View {
                 let yy = y(for: Double(midi))
                 if PitchMath.isBlackKey(midi: midi) {
                     let row = CGRect(x: 0, y: yy - rowHeight / 2, width: size.width, height: rowHeight)
-                    context.fill(Path(row), with: .color(Color.primary.opacity(0.05)))
+                    context.fill(Path(row), with: .color(MonitorPalette.ink(scheme).opacity(0.045)))
                 }
                 var line = Path()
                 line.move(to: CGPoint(x: 0, y: yy))
                 line.addLine(to: CGPoint(x: size.width, y: yy))
                 let isC = ((midi % 12) + 12) % 12 == 0
-                context.stroke(line, with: .color(Color.primary.opacity(isC ? 0.28 : 0.1)), lineWidth: isC ? 1.2 : 0.6)
+                context.stroke(line, with: .color(MonitorPalette.ink(scheme).opacity(isC ? 0.22 : 0.08)), lineWidth: isC ? 1 : 0.5)
                 let labelVisible = yy >= plot.minY - 2 && yy <= plot.maxY + 2
                 if labelVisible && (isC || semitonesVisible <= 28) {
                     context.draw(
-                        Text(PitchMath.noteName(midi: Double(midi))).font(.caption2).foregroundStyle(.secondary),
+                        Text(PitchMath.noteName(midi: Double(midi))).font(.caption2).foregroundStyle(MonitorPalette.muted(scheme)),
                         at: CGPoint(x: 22, y: yy)
                     )
                 }
@@ -86,9 +87,9 @@ struct PitchChartView: View {
                 var line = Path()
                 line.move(to: CGPoint(x: xx, y: 0))
                 line.addLine(to: CGPoint(x: xx, y: size.height))
-                context.stroke(line, with: .color(Color.primary.opacity(0.12)), lineWidth: 0.6)
+                context.stroke(line, with: .color(MonitorPalette.ink(scheme).opacity(0.08)), lineWidth: 0.5)
                 context.draw(
-                    Text("\(second)s").font(.caption2).foregroundStyle(.secondary),
+                    Text("\(second)s").font(.caption2).foregroundStyle(MonitorPalette.muted(scheme)),
                     at: CGPoint(x: xx, y: plot.maxY - 10)
                 )
             }
@@ -111,14 +112,14 @@ struct PitchChartView: View {
             }
             previousTime = sample.time
         }
-        context.stroke(path, with: .color(.accentColor), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+        context.stroke(path, with: .color(MonitorPalette.curve(scheme)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
 
         if let playhead {
             let xx = x(for: playhead)
             var line = Path()
             line.move(to: CGPoint(x: xx, y: 0))
             line.addLine(to: CGPoint(x: xx, y: size.height))
-            context.stroke(line, with: .color(.red.opacity(0.8)), lineWidth: 1.4)
+            context.stroke(line, with: .color(MonitorPalette.playhead(scheme)), lineWidth: 1.2)
         }
     }
 

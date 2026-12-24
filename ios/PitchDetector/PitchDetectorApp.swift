@@ -7,7 +7,6 @@ struct PitchDetectorApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .preferredColorScheme(AppearancePreference(rawValue: appearanceRaw)?.colorScheme)
         }
     }
 }

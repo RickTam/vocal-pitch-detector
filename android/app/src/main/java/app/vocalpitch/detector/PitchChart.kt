@@ -2,6 +2,7 @@ package app.vocalpitch.detector
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -46,6 +47,7 @@ fun PitchChart(
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .pointerInput(timeOrigin, secondsVisible, midiCenter, semitonesVisible, topInset, bottomInset) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     val plotWidth = max(1f, size.width - 54.dp.toPx())
@@ -137,7 +139,12 @@ fun PitchChart(
 
         playhead?.let { head ->
             val xx = x(head)
-            drawLine(Color.Red.copy(alpha = 0.8f), Offset(xx, 0f), Offset(xx, size.height), 3f)
+            val playheadColor = if (curveColor == MonitorPalette.darkCurve) {
+                MonitorPalette.darkRecord
+            } else {
+                MonitorPalette.lightRecord
+            }
+            drawLine(playheadColor.copy(alpha = 0.85f), Offset(xx, 0f), Offset(xx, size.height), 2.4f)
         }
     }
 }

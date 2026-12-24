@@ -26,5 +26,6 @@ targets:
       HEADER_SEARCH_PATHS:
         - $(SRCROOT)/../core/include
       CODE_SIGNING_ALLOWED: NO
+      INFOPLIST_KEY_UIViewControllerBasedStatusBarAppearance: YES
     info:
       path: PitchDetector/Info.plist

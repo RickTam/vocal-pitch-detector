@@ -1,8 +1,10 @@
 import SwiftUI
+import UIKit
 
 struct ContentView: View {
     @StateObject private var engine = PitchEngine()
     @AppStorage("appearancePreference") private var appearanceRaw = AppearancePreference.system.rawValue
+    @Environment(\.colorScheme) private var colorScheme
     @State private var timeOrigin = 0.0
     @State private var secondsVisible = 8.0
     @State private var showArchive = false
@@ -13,6 +15,14 @@ struct ContentView: View {
         AppearancePreference(rawValue: appearanceRaw) ?? .system
     }
 
+    private var resolvedScheme: ColorScheme {
+        switch appearance {
+        case .dark: .dark
+        case .light: .light
+        case .system: colorScheme
+        }
+    }
+
     var body: some View {
         GeometryReader { proxy in
             ZStack {
@@ -21,28 +31,34 @@ struct ContentView: View {
                     playhead: engine.playhead,
                     followLive: engine.followLive && engine.isSessionActive,
                     elapsed: engine.elapsed,
-                    topInset: proxy.safeAreaInsets.top + topBarHeight + 10,
-                    bottomInset: proxy.safeAreaInsets.bottom + bottomBarHeight + 10,
+                    topInset: proxy.safeAreaInsets.top + topBarHeight + 6,
+                    bottomInset: proxy.safeAreaInsets.bottom + bottomBarHeight + 6,
                     timeOrigin: $timeOrigin,
                     secondsVisible: $secondsVisible,
                     midiCenter: $engine.midiCenter,
                     semitonesVisible: $engine.semitonesVisible,
+                    scheme: resolvedScheme,
                     onUserMoved: { engine.followLive = false }
                 )
                 .ignoresSafeArea()
 
                 VStack(spacing: 0) {
                     topOverlay
-                        .padding(.horizontal, 12)
-                        .padding(.top, 8)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
                         .background(heightReader { topBarHeight = $0 })
                     Spacer(minLength: 0)
                     bottomOverlay
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 8)
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 6)
                         .background(heightReader { bottomBarHeight = $0 })
                 }
             }
+        }
+        .tint(MonitorPalette.curve(resolvedScheme))
+        .onAppear { applyWindowStyle() }
+        .onChange(of: appearanceRaw) { _, _ in
+            applyWindowStyle()
         }
         .sheet(isPresented: $showArchive) {
             archiveSheet
@@ -50,95 +66,79 @@ struct ContentView: View {
     }
 
     private var topOverlay: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                iconButton("存档", systemImage: "tray.full") { showArchive = true }
-                Spacer()
-                Text("音调仪")
-                    .font(.headline)
-                Spacer()
-                appearanceMenu
-                iconButton("示例", systemImage: "waveform") { engine.playDemoPhrase() }
-                    .disabled(engine.isSessionActive)
-            }
-            HStack(alignment: .firstTextBaseline) {
-                Text(engine.currentNote)
-                    .font(.system(size: 36, weight: .semibold, design: .rounded))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(engine.currentHz > 0 ? String(format: "%.1f Hz", engine.currentHz) : "等待声音")
-                        .font(.subheadline)
-                    Text(engine.currentHz > 0 ? String(format: "%+.0f 音分", engine.currentCents) : " ")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text(engine.rangeText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        HStack(alignment: .center, spacing: 8) {
+            iconButton("存档", systemImage: "tray.full") { showArchive = true }
+            Text(engine.currentNote)
+                .font(.system(size: 22, weight: .semibold, design: .rounded))
+                .foregroundStyle(MonitorPalette.ink(resolvedScheme))
+            Text(topDetail)
+                .font(.caption)
+                .foregroundStyle(MonitorPalette.muted(resolvedScheme))
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(engine.rangeText)
+                .font(.caption2)
+                .foregroundStyle(MonitorPalette.muted(resolvedScheme))
+            appearanceMenu
+            iconButton("示例", systemImage: "waveform") { engine.playDemoPhrase() }
+                .disabled(engine.isSessionActive)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .monitorPanel()
+        .padding(.vertical, 2)
+    }
+
+    private var topDetail: String {
+        if engine.currentHz > 0 {
+            return String(format: "%.0f Hz  %+.0f", engine.currentHz, engine.currentCents)
+        }
+        if engine.isRecording { return "录音中" }
+        if engine.isPaused { return "已暂停" }
+        if engine.isPlaying { return "回放中" }
+        if !engine.samples.isEmpty { return "可回看" }
+        return "等待声音"
     }
 
     private var bottomOverlay: some View {
-        VStack(spacing: 8) {
-            Text(engine.statusText)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity)
-            HStack(alignment: .center, spacing: 0) {
-                dockButton("新建", systemImage: "plus", enabled: !engine.isSessionActive) {
-                    engine.newTake()
-                }
-                dockButton(
-                    engine.isPlaying ? "暂停回放" : "播放",
-                    systemImage: engine.isPlaying ? "pause.fill" : "play.fill",
-                    enabled: !engine.isSessionActive
-                ) {
-                    engine.togglePlayback()
-                }
-                recordButton
-                dockButton("结束", systemImage: "stop.fill", enabled: engine.isSessionActive) {
-                    engine.endSession()
-                }
-                dockButton(
-                    "保存",
-                    systemImage: "square.and.arrow.down",
-                    enabled: !engine.isSessionActive && !engine.samples.isEmpty
-                ) {
-                    engine.saveCurrentTake()
-                }
+        HStack(alignment: .center, spacing: 0) {
+            dockButton("新建", systemImage: "plus", enabled: !engine.isSessionActive) {
+                engine.newTake()
+            }
+            dockButton(
+                engine.isPlaying ? "暂停回放" : "播放",
+                systemImage: engine.isPlaying ? "pause.fill" : "play.fill",
+                enabled: !engine.isSessionActive
+            ) {
+                engine.togglePlayback()
+            }
+            recordButton
+            dockButton("结束", systemImage: "stop.fill", enabled: engine.isSessionActive) {
+                engine.endSession()
+            }
+            dockButton(
+                "保存",
+                systemImage: "square.and.arrow.down",
+                enabled: !engine.isSessionActive && !engine.samples.isEmpty
+            ) {
+                engine.saveCurrentTake()
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 10)
-        .monitorPanel()
+        .padding(.vertical, 2)
     }
 
     private var recordButton: some View {
         Button(action: engine.toggleRecordPause) {
-            VStack(spacing: 4) {
-                Image(systemName: recordSymbol)
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 68, height: 68)
-                    .background(recordColor, in: Circle())
-                Text(recordTitle)
-                    .font(.caption2)
-                    .foregroundStyle(.primary)
-            }
-            .frame(maxWidth: .infinity)
+            Image(systemName: recordSymbol)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 50, height: 50)
+                .background(recordColor, in: Circle())
+                .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(recordTitle)
     }
 
     private var recordSymbol: String {
-        if engine.isRecording { return "pause.fill" }
-        if engine.isPaused { return "mic.fill" }
-        return "mic.fill"
+        engine.isRecording ? "pause.fill" : "mic.fill"
     }
 
     private var recordTitle: String {
@@ -148,20 +148,15 @@ struct ContentView: View {
     }
 
     private var recordColor: Color {
-        engine.isRecording ? Color.orange : Color.red
+        engine.isRecording ? MonitorPalette.pause(resolvedScheme) : MonitorPalette.record(resolvedScheme)
     }
 
     private func dockButton(_ title: String, systemImage: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 18, weight: .semibold))
-                    .frame(width: 36, height: 36)
-                Text(title)
-                    .font(.caption2)
-            }
-            .frame(maxWidth: .infinity)
-            .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.45))
+            Image(systemName: systemImage)
+                .font(.system(size: 18, weight: .regular))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(enabled ? MonitorPalette.ink(resolvedScheme).opacity(0.78) : MonitorPalette.muted(resolvedScheme).opacity(0.35))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -171,7 +166,8 @@ struct ContentView: View {
     private func iconButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(MonitorPalette.ink(resolvedScheme).opacity(0.78))
                 .frame(width: 32, height: 32)
         }
         .accessibilityLabel(title)
@@ -182,6 +178,10 @@ struct ContentView: View {
             ForEach(AppearancePreference.allCases) { option in
                 Button {
                     appearanceRaw = option.rawValue
+                    applyWindowStyle()
+                    DispatchQueue.main.async {
+                        applyWindowStyle()
+                    }
                 } label: {
                     if option == appearance {
                         Label(option.title, systemImage: "checkmark")
@@ -192,7 +192,8 @@ struct ContentView: View {
             }
         } label: {
             Image(systemName: appearance == .dark ? "moon.fill" : "circle.lefthalf.filled")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(MonitorPalette.ink(resolvedScheme).opacity(0.78))
                 .frame(width: 32, height: 32)
         }
         .accessibilityLabel("外观")
@@ -222,6 +223,22 @@ struct ContentView: View {
         }
     }
 
+    private func applyWindowStyle() {
+        let style: UIUserInterfaceStyle
+        switch appearance {
+        case .dark: style = .dark
+        case .light: style = .light
+        case .system: style = .unspecified
+        }
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows {
+                window.overrideUserInterfaceStyle = style
+                window.rootViewController?.overrideUserInterfaceStyle = style
+                window.rootViewController?.setNeedsStatusBarAppearanceUpdate()
+            }
+        }
+    }
+
     private func heightReader(_ update: @escaping (Double) -> Void) -> some View {
         GeometryReader { proxy in
             Color.clear
@@ -229,17 +246,6 @@ struct ContentView: View {
                 .onChange(of: proxy.size.height) { _, height in
                     update(height)
                 }
-        }
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func monitorPanel() -> some View {
-        if #available(iOS 26.0, *) {
-            glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        } else {
-            background(.bar, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
     }
 }

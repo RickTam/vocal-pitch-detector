@@ -11,7 +11,6 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
@@ -40,11 +38,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -87,7 +82,7 @@ class MainActivity : ComponentActivity() {
                 WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !dark
                 WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !dark
             }
-            MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+            MaterialTheme(colorScheme = if (dark) MonitorPalette.darkScheme else MonitorPalette.lightScheme) {
                 val state by viewModel.state.collectAsState()
                 val permissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
@@ -169,139 +164,131 @@ private fun PitchScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
-            Surface(
+            Row(
                 modifier = Modifier
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .onSizeChanged { topBarHeight = it.height.toFloat() + with(density) { 16.dp.toPx() } },
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                tonalElevation = 3.dp,
-                shadowElevation = 8.dp,
+                    .fillMaxWidth()
+                    .onSizeChanged { topBarHeight = it.height.toFloat() }
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { showArchive = true }) {
-                            Icon(Icons.Filled.Archive, contentDescription = "存档")
-                        }
-                        Text(
-                            "音调仪",
-                            modifier = Modifier.weight(1f),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Box {
-                            IconButton(onClick = { appearanceMenu = true }) {
-                                Icon(Icons.Filled.Contrast, contentDescription = "外观")
-                            }
-                            DropdownMenu(expanded = appearanceMenu, onDismissRequest = { appearanceMenu = false }) {
-                                AppearancePreference.entries.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = { Text(option.title) },
-                                        onClick = {
-                                            onAppearance(option)
-                                            appearanceMenu = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        IconButton(onClick = onDemo, enabled = !state.recording && !state.paused) {
-                            Icon(Icons.Filled.GraphicEq, contentDescription = "示例")
-                        }
+                IconButton(onClick = { showArchive = true }) {
+                    Icon(Icons.Filled.Archive, contentDescription = "存档")
+                }
+                Text(state.currentNote, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    when {
+                        state.currentHz > 0f -> String.format("%.0f Hz  %+.0f", state.currentHz, state.currentCents)
+                        state.recording -> "录音中"
+                        state.paused -> "已暂停"
+                        state.playing -> "回放中"
+                        state.samples.isNotEmpty() -> "可回看"
+                        else -> "等待声音"
+                    },
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Text(state.rangeText, style = MaterialTheme.typography.labelSmall)
+                Box {
+                    IconButton(onClick = { appearanceMenu = true }) {
+                        Icon(Icons.Filled.Contrast, contentDescription = "外观")
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(state.currentNote, fontSize = 36.sp, fontWeight = FontWeight.SemiBold)
-                        Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
-                            Text(if (state.currentHz > 0f) String.format("%.1f Hz", state.currentHz) else "等待声音")
-                            Text(
-                                if (state.currentHz > 0f) String.format("%+.0f 音分", state.currentCents) else " ",
-                                style = MaterialTheme.typography.bodySmall,
+                    DropdownMenu(expanded = appearanceMenu, onDismissRequest = { appearanceMenu = false }) {
+                        AppearancePreference.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.title) },
+                                onClick = {
+                                    onAppearance(option)
+                                    appearanceMenu = false
+                                },
                             )
                         }
-                        Text(state.rangeText, style = MaterialTheme.typography.bodySmall)
                     }
+                }
+                IconButton(onClick = onDemo, enabled = !state.recording && !state.paused) {
+                    Icon(Icons.Filled.GraphicEq, contentDescription = "示例")
                 }
             }
             Box(modifier = Modifier.weight(1f))
-            Surface(
+            val sessionActive = state.recording || state.paused
+            Row(
                 modifier = Modifier
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .onSizeChanged { bottomBarHeight = it.height.toFloat() + with(density) { 16.dp.toPx() } },
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                tonalElevation = 3.dp,
-                shadowElevation = 8.dp,
+                    .fillMaxWidth()
+                    .onSizeChanged { bottomBarHeight = it.height.toFloat() }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                DockIcon(
+                    label = "新建",
+                    enabled = !sessionActive,
+                    onClick = onNew,
+                    modifier = Modifier.weight(1f),
+                ) { Icon(Icons.Filled.Add, contentDescription = "新建") }
+                DockIcon(
+                    label = if (state.playing) "暂停回放" else "播放",
+                    enabled = !sessionActive,
+                    onClick = onPlay,
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Text(state.statusText, style = MaterialTheme.typography.bodySmall)
-                    val sessionActive = state.recording || state.paused
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Icon(
+                        if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (state.playing) "暂停回放" else "播放",
+                    )
+                }
+                val recordLabel = when {
+                    state.recording -> "暂停"
+                    state.paused -> "继续"
+                    else -> "录制"
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1.2f)
+                        .clickable(onClick = onRecord),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .background(
+                                if (state.recording) {
+                                    if (MaterialTheme.colorScheme.background == MonitorPalette.darkCanvas) {
+                                        MonitorPalette.darkPause
+                                    } else {
+                                        MonitorPalette.lightPause
+                                    }
+                                } else {
+                                    if (MaterialTheme.colorScheme.background == MonitorPalette.darkCanvas) {
+                                        MonitorPalette.darkRecord
+                                    } else {
+                                        MonitorPalette.lightRecord
+                                    }
+                                },
+                                CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        DockIcon(
-                            label = "新建",
-                            enabled = !sessionActive,
-                            onClick = onNew,
-                            modifier = Modifier.weight(1f),
-                        ) { Icon(Icons.Filled.Add, contentDescription = "新建") }
-                        DockIcon(
-                            label = if (state.playing) "暂停回放" else "播放",
-                            enabled = !sessionActive,
-                            onClick = onPlay,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(
-                                if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (state.playing) "暂停回放" else "播放",
-                            )
-                        }
-                        val recordLabel = when {
-                            state.recording -> "暂停"
-                            state.paused -> "继续"
-                            else -> "录制"
-                        }
-                        Column(
-                            modifier = Modifier
-                                .weight(1.2f)
-                                .clickable(onClick = onRecord),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(68.dp)
-                                    .background(if (state.recording) Color(0xFFFF9800) else Color(0xFFE53935), CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    if (state.recording) Icons.Filled.Pause else Icons.Filled.Mic,
-                                    contentDescription = recordLabel,
-                                    tint = Color.White,
-                                )
-                            }
-                            Text(recordLabel, style = MaterialTheme.typography.labelSmall)
-                        }
-                        DockIcon(
-                            label = "结束",
-                            enabled = sessionActive,
-                            onClick = onEnd,
-                            modifier = Modifier.weight(1f),
-                        ) { Icon(Icons.Filled.Stop, contentDescription = "结束") }
-                        DockIcon(
-                            label = "保存",
-                            enabled = !sessionActive && state.samples.isNotEmpty(),
-                            onClick = onSave,
-                            modifier = Modifier.weight(1f),
-                        ) { Icon(Icons.Filled.Save, contentDescription = "保存") }
+                        Icon(
+                            if (state.recording) Icons.Filled.Pause else Icons.Filled.Mic,
+                            contentDescription = recordLabel,
+                            tint = Color.White,
+                        )
                     }
                 }
+                DockIcon(
+                    label = "结束",
+                    enabled = sessionActive,
+                    onClick = onEnd,
+                    modifier = Modifier.weight(1f),
+                ) { Icon(Icons.Filled.Stop, contentDescription = "结束") }
+                DockIcon(
+                    label = "保存",
+                    enabled = !sessionActive && state.samples.isNotEmpty(),
+                    onClick = onSave,
+                    modifier = Modifier.weight(1f),
+                ) { Icon(Icons.Filled.Save, contentDescription = "保存") }
             }
         }
     }
@@ -339,16 +326,13 @@ private fun DockIcon(
     modifier: Modifier = Modifier,
     icon: @Composable () -> Unit,
 ) {
-    Column(
+    Box(
         modifier = modifier
-            .alpha(if (enabled) 1f else 0.38f)
+            .alpha(if (enabled) 0.7f else 0.28f)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-            icon()
-        }
-        Text(label, style = MaterialTheme.typography.labelSmall)
+        icon()
     }
 }
