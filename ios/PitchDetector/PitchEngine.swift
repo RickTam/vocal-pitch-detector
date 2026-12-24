@@ -9,8 +9,9 @@ final class PitchEngine: ObservableObject {
     @Published var currentHz: Float = 0
     @Published var currentCents: Double = 0
     @Published var rangeText = "音域 —"
-    @Published var statusText = "点录音，对着麦克风清唱"
+    @Published var statusText = "点中间按钮开始录制"
     @Published var isRecording = false
+    @Published var isPaused = false
     @Published var isPlaying = false
     @Published var elapsed: Double = 0
     @Published var playhead: Double?
@@ -32,6 +33,10 @@ final class PitchEngine: ObservableObject {
     private var lastVoicedMidi: Double?
     private var playbackStartedAt: Date?
     private var demoPhase: Double = 0
+    private var demoActive = false
+    private var tapInstalled = false
+
+    var isSessionActive: Bool { isRecording || isPaused }
 
     init() {
         savedTakes = SessionStore.load()
@@ -43,12 +48,19 @@ final class PitchEngine: ObservableObject {
         }
     }
 
-    func toggleRecording() {
+    func toggleRecordPause() {
         if isRecording {
-            stopRecording()
+            pauseSession()
+        } else if isPaused {
+            resumeSession()
         } else {
             startMicrophone()
         }
+    }
+
+    func endSession() {
+        guard isSessionActive else { return }
+        stopRecording()
     }
 
     func newTake() {
@@ -62,9 +74,11 @@ final class PitchEngine: ObservableObject {
         currentNote = "—"
         currentHz = 0
         rangeText = "音域 —"
-        statusText = "点录音，对着麦克风清唱"
+        statusText = "点中间按钮开始录制"
         audioURL = nil
         followLive = true
+        isPaused = false
+        demoActive = false
         lastVoicedMidi = nil
         midiCenter = 64
         semitonesVisible = 24
@@ -75,9 +89,49 @@ final class PitchEngine: ObservableObject {
         ensureDetector(sampleRate: 48_000)
         sampleRate = 48_000
         isRecording = true
+        isPaused = false
+        demoActive = true
         statusText = "正在生成示例唱段"
         demoTime = 0
         demoPhase = 0
+        startDemoTimer()
+    }
+
+    func pauseSession() {
+        guard isRecording else { return }
+        demoTimer?.invalidate()
+        demoTimer = nil
+        if audioEngine.isRunning {
+            audioEngine.pause()
+        }
+        isRecording = false
+        isPaused = true
+        currentNote = "—"
+        currentHz = 0
+        statusText = "已暂停，点中间继续，或点结束"
+    }
+
+    func resumeSession() {
+        guard isPaused else { return }
+        if demoActive {
+            isPaused = false
+            isRecording = true
+            statusText = "正在生成示例唱段"
+            startDemoTimer()
+            return
+        }
+        do {
+            try audioEngine.start()
+            isPaused = false
+            isRecording = true
+            statusText = "正在录音，曲线会跟着声音走"
+        } catch {
+            statusText = "无法继续录音"
+        }
+    }
+
+    private func startDemoTimer() {
+        demoTimer?.invalidate()
         demoTimer = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.pushDemoBlock()
@@ -150,6 +204,10 @@ final class PitchEngine: ObservableObject {
             sampleRate = format.sampleRate == 0 ? 48_000 : format.sampleRate
             ensureDetector(sampleRate: Float(sampleRate))
 
+            if tapInstalled {
+                input.removeTap(onBus: 0)
+                tapInstalled = false
+            }
             input.installTap(onBus: 0, bufferSize: 512, format: format) { [weak self] buffer, _ in
                 guard let channel = buffer.floatChannelData?[0] else { return }
                 let count = Int(buffer.frameLength)
@@ -159,8 +217,11 @@ final class PitchEngine: ObservableObject {
                 }
             }
 
+            tapInstalled = true
             try audioEngine.start()
             isRecording = true
+            isPaused = false
+            demoActive = false
             statusText = "正在录音，曲线会跟着声音走"
         } catch {
             statusText = "无法启动麦克风"
@@ -177,10 +238,15 @@ final class PitchEngine: ObservableObject {
         demoTimer?.invalidate()
         demoTimer = nil
         if audioEngine.isRunning {
-            audioEngine.inputNode.removeTap(onBus: 0)
             audioEngine.stop()
         }
+        if tapInstalled {
+            audioEngine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
         isRecording = false
+        isPaused = false
+        demoActive = false
         if let detector {
             pitch_detector_reset(detector)
         }

@@ -30,8 +30,9 @@ data class PitchUiState(
     val currentHz: Float = 0f,
     val currentCents: Double = 0.0,
     val rangeText: String = "音域 —",
-    val statusText: String = "点录音，对着麦克风清唱",
+    val statusText: String = "点中间按钮开始录制",
     val recording: Boolean = false,
+    val paused: Boolean = false,
     val playing: Boolean = false,
     val elapsed: Double = 0.0,
     val playhead: Double? = null,
@@ -52,6 +53,9 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
     private var sampleCursor = 0
     private var audioFile: File? = null
     private var lastVoicedMidi: Double? = null
+    private var demoActive = false
+    private var demoTime = 0.0
+    private var demoPhase = 0.0
 
     fun onPermissionResult(granted: Boolean) {
         if (granted) startMicrophone() else {
@@ -59,8 +63,17 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun toggleRecording() {
-        if (_state.value.recording) stopRecording() else startMicrophone()
+    fun toggleRecordPause() {
+        val state = _state.value
+        when {
+            state.recording -> pauseSession()
+            state.paused -> resumeSession()
+            else -> startMicrophone()
+        }
+    }
+
+    fun endSession() {
+        if (_state.value.recording || _state.value.paused) stopRecording()
     }
 
     fun newTake() {
@@ -70,14 +83,18 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
         sampleCursor = 0
         audioFile = null
         lastVoicedMidi = null
+        demoActive = false
+        demoTime = 0.0
+        demoPhase = 0.0
         _state.update {
             it.copy(
                 samples = emptyList(),
                 currentNote = "—",
                 currentHz = 0f,
                 rangeText = "音域 —",
-                statusText = "点录音，对着麦克风清唱",
+                statusText = "点中间按钮开始录制",
                 recording = false,
+                paused = false,
                 playing = false,
                 elapsed = 0.0,
                 playhead = null,
@@ -89,26 +106,79 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
     fun playDemoPhrase() {
         newTake()
         PitchNative.create(SAMPLE_RATE.toFloat())
-        _state.update { it.copy(recording = true, statusText = "正在生成示例唱段") }
+        demoActive = true
+        demoTime = 0.0
+        demoPhase = 0.0
+        _state.update { it.copy(recording = true, paused = false, statusText = "正在生成示例唱段") }
+        startDemoLoop()
+    }
+
+    fun pauseSession() {
+        if (!_state.value.recording) return
+        captureJob?.cancel()
+        captureJob = null
+        recorder?.run {
+            try {
+                stop()
+            } catch (_: IllegalStateException) {
+            }
+        }
+        _state.update {
+            it.copy(
+                recording = false,
+                paused = true,
+                currentNote = "—",
+                currentHz = 0f,
+                statusText = "已暂停，点中间继续，或点结束",
+            )
+        }
+    }
+
+    fun resumeSession() {
+        if (!_state.value.paused) return
+        if (demoActive) {
+            _state.update { it.copy(recording = true, paused = false, statusText = "正在生成示例唱段") }
+            startDemoLoop()
+            return
+        }
+        val audioRecord = recorder ?: return
+        audioRecord.startRecording()
+        _state.update { it.copy(recording = true, paused = false, statusText = "正在录音，曲线会跟着声音走") }
+        startMicLoop(audioRecord)
+    }
+
+    private fun startDemoLoop() {
         captureJob = viewModelScope.launch(Dispatchers.Default) {
-            var time = 0.0
-            var phase = 0.0
-            while (isActive && time < 4.2) {
+            while (isActive && demoTime < 4.2) {
                 val block = FloatArray(BLOCK_SIZE) { index ->
-                    val sampleTime = time + index / SAMPLE_RATE.toDouble()
+                    val sampleTime = demoTime + index / SAMPLE_RATE.toDouble()
                     val hz = demoHz(sampleTime)
                     if (hz <= 0.0) {
                         0f
                     } else {
-                        phase += 2 * PI * hz / SAMPLE_RATE
-                        (0.42 * sin(phase)).toFloat()
+                        demoPhase += 2 * PI * hz / SAMPLE_RATE
+                        (0.42 * sin(demoPhase)).toFloat()
                     }
                 }
                 consume(block)
-                time += BLOCK_SIZE / SAMPLE_RATE.toDouble()
+                demoTime += BLOCK_SIZE / SAMPLE_RATE.toDouble()
                 delay(20)
             }
-            launch(Dispatchers.Main) { stopRecording() }
+            if (demoTime >= 4.2) {
+                launch(Dispatchers.Main) { stopRecording() }
+            }
+        }
+    }
+
+    private fun startMicLoop(audioRecord: AudioRecord) {
+        captureJob = viewModelScope.launch(Dispatchers.Default) {
+            val buffer = FloatArray(BLOCK_SIZE)
+            while (isActive) {
+                val read = audioRecord.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
+                if (read > 0) {
+                    consume(if (read == buffer.size) buffer else buffer.copyOf(read))
+                }
+            }
         }
     }
 
@@ -182,16 +252,9 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
         PitchNative.create(SAMPLE_RATE.toFloat())
         recorder = audioRecord
         audioRecord.startRecording()
-        _state.update { it.copy(recording = true, statusText = "正在录音，曲线会跟着声音走") }
-        captureJob = viewModelScope.launch(Dispatchers.Default) {
-            val buffer = FloatArray(BLOCK_SIZE)
-            while (isActive) {
-                val read = audioRecord.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
-                if (read > 0) {
-                    consume(if (read == buffer.size) buffer else buffer.copyOf(read))
-                }
-            }
-        }
+        demoActive = false
+        _state.update { it.copy(recording = true, paused = false, statusText = "正在录音，曲线会跟着声音走") }
+        startMicLoop(audioRecord)
     }
 
     private fun stopRecording() {
@@ -211,7 +274,8 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
         }
         recorder = null
         PitchNative.reset()
-        _state.update { it.copy(recording = false) }
+        demoActive = false
+        _state.update { it.copy(recording = false, paused = false) }
     }
 
     private fun finishTake() {

@@ -5,6 +5,8 @@ struct PitchChartView: View {
     let playhead: Double?
     let followLive: Bool
     let elapsed: Double
+    var topInset: Double = 10
+    var bottomInset: Double = 28
     @Binding var timeOrigin: Double
     @Binding var secondsVisible: Double
     @Binding var midiCenter: Double
@@ -32,7 +34,12 @@ struct PitchChartView: View {
     }
 
     private func draw(context: GraphicsContext, size: CGSize) {
-        let plot = CGRect(x: 46, y: 10, width: max(1, size.width - 54), height: max(1, size.height - 28))
+        let plot = CGRect(
+            x: 46,
+            y: topInset,
+            width: max(1, size.width - 54),
+            height: max(1, size.height - topInset - bottomInset)
+        )
         let midiTop = midiCenter + semitonesVisible / 2
         let midiBottom = midiCenter - semitonesVisible / 2
         let origin = visibleOrigin
@@ -44,21 +51,25 @@ struct PitchChartView: View {
             plot.minX + CGFloat((time - origin) / secondsVisible) * plot.width
         }
 
-        let firstMidi = Int(floor(midiBottom))
-        let lastMidi = Int(ceil(midiTop))
+        let rowHeight = plot.height / CGFloat(semitonesVisible)
+        let midiAtScreenTop = midiTop + Double(plot.minY / max(rowHeight, 1))
+        let midiAtScreenBottom = midiBottom - Double((size.height - plot.maxY) / max(rowHeight, 1))
+        let firstMidi = Int(floor(midiAtScreenBottom))
+        let lastMidi = Int(ceil(midiAtScreenTop))
         if firstMidi <= lastMidi {
             for midi in firstMidi...lastMidi {
                 let yy = y(for: Double(midi))
                 if PitchMath.isBlackKey(midi: midi) {
-                    let row = CGRect(x: plot.minX, y: yy - plot.height / CGFloat(semitonesVisible) / 2, width: plot.width, height: plot.height / CGFloat(semitonesVisible))
+                    let row = CGRect(x: 0, y: yy - rowHeight / 2, width: size.width, height: rowHeight)
                     context.fill(Path(row), with: .color(Color.primary.opacity(0.05)))
                 }
                 var line = Path()
-                line.move(to: CGPoint(x: plot.minX, y: yy))
-                line.addLine(to: CGPoint(x: plot.maxX, y: yy))
+                line.move(to: CGPoint(x: 0, y: yy))
+                line.addLine(to: CGPoint(x: size.width, y: yy))
                 let isC = ((midi % 12) + 12) % 12 == 0
                 context.stroke(line, with: .color(Color.primary.opacity(isC ? 0.28 : 0.1)), lineWidth: isC ? 1.2 : 0.6)
-                if isC || semitonesVisible <= 28 {
+                let labelVisible = yy >= plot.minY - 2 && yy <= plot.maxY + 2
+                if labelVisible && (isC || semitonesVisible <= 28) {
                     context.draw(
                         Text(PitchMath.noteName(midi: Double(midi))).font(.caption2).foregroundStyle(.secondary),
                         at: CGPoint(x: 22, y: yy)
@@ -73,12 +84,12 @@ struct PitchChartView: View {
             for second in firstSecond...lastSecond where second >= 0 {
                 let xx = x(for: Double(second))
                 var line = Path()
-                line.move(to: CGPoint(x: xx, y: plot.minY))
-                line.addLine(to: CGPoint(x: xx, y: plot.maxY))
+                line.move(to: CGPoint(x: xx, y: 0))
+                line.addLine(to: CGPoint(x: xx, y: size.height))
                 context.stroke(line, with: .color(Color.primary.opacity(0.12)), lineWidth: 0.6)
                 context.draw(
                     Text("\(second)s").font(.caption2).foregroundStyle(.secondary),
-                    at: CGPoint(x: xx, y: size.height - 10)
+                    at: CGPoint(x: xx, y: plot.maxY - 10)
                 )
             }
         }
@@ -105,8 +116,8 @@ struct PitchChartView: View {
         if let playhead {
             let xx = x(for: playhead)
             var line = Path()
-            line.move(to: CGPoint(x: xx, y: plot.minY))
-            line.addLine(to: CGPoint(x: xx, y: plot.maxY))
+            line.move(to: CGPoint(x: xx, y: 0))
+            line.addLine(to: CGPoint(x: xx, y: size.height))
             context.stroke(line, with: .color(.red.opacity(0.8)), lineWidth: 1.4)
         }
     }
@@ -116,7 +127,7 @@ struct PitchChartView: View {
             .onChanged { value in
                 onUserMoved()
                 let plotWidth = max(1, size.width - 54)
-                let plotHeight = max(1, size.height - 28)
+                let plotHeight = max(1, size.height - topInset - bottomInset)
                 let dx = value.translation.width - lastDrag.width
                 let dy = value.translation.height - lastDrag.height
                 timeOrigin -= Double(dx / plotWidth) * secondsVisible

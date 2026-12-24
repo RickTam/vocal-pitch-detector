@@ -3,15 +3,21 @@ package app.vocalpitch.detector
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -26,16 +32,24 @@ fun PitchChart(
     secondsVisible: Double,
     midiCenter: Double,
     semitonesVisible: Double,
+    topInset: Float,
+    bottomInset: Float,
     onViewportChange: (timeOrigin: Double, secondsVisible: Double, midiCenter: Double, semitonesVisible: Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val textMeasurer = rememberTextMeasurer()
+    val gridColor = MaterialTheme.colorScheme.onSurface
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val curveColor = MaterialTheme.colorScheme.primary
+    val labelStyle = TextStyle(color = labelColor, fontSize = 11.sp)
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(timeOrigin, secondsVisible, midiCenter, semitonesVisible) {
+            .pointerInput(timeOrigin, secondsVisible, midiCenter, semitonesVisible, topInset, bottomInset) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     val plotWidth = max(1f, size.width - 54.dp.toPx())
-                    val plotHeight = max(1f, size.height - 28.dp.toPx())
+                    val plotHeight = max(1f, size.height - topInset - bottomInset)
                     val nextOrigin = (timeOrigin - pan.x / plotWidth * secondsVisible).coerceAtLeast(0.0)
                     val nextMidi = (midiCenter + pan.y / plotHeight * semitonesVisible).coerceIn(36.0, 96.0)
                     val nextSeconds = (secondsVisible / zoom).coerceIn(2.0, 24.0)
@@ -45,34 +59,59 @@ fun PitchChart(
             },
     ) {
         val plotLeft = 46.dp.toPx()
-        val plotTop = 10.dp.toPx()
+        val plotTop = topInset
         val plotWidth = size.width - 54.dp.toPx()
-        val plotHeight = size.height - 28.dp.toPx()
+        val plotHeight = max(1f, size.height - topInset - bottomInset)
         val origin = if (followLive) max(0.0, elapsed - secondsVisible * 0.82) else timeOrigin
         val midiTop = midiCenter + semitonesVisible / 2
         val midiBottom = midiCenter - semitonesVisible / 2
+        val rowHeight = plotHeight / semitonesVisible.toFloat()
 
         fun y(midi: Double) = plotTop + ((midiTop - midi) / semitonesVisible * plotHeight).toFloat()
         fun x(time: Double) = plotLeft + ((time - origin) / secondsVisible * plotWidth).toFloat()
 
-        val firstMidi = floor(midiBottom).toInt()
-        val lastMidi = ceil(midiTop).toInt()
+        val midiAtScreenTop = midiTop + plotTop / max(rowHeight, 1f)
+        val midiAtScreenBottom = midiBottom - (size.height - plotTop - plotHeight) / max(rowHeight, 1f)
+        val firstMidi = floor(midiAtScreenBottom).toInt()
+        val lastMidi = ceil(midiAtScreenTop).toInt()
         for (midi in firstMidi..lastMidi) {
             val yy = y(midi.toDouble())
             if (PitchMath.isBlackKey(midi)) {
-                val rowHeight = (plotHeight / semitonesVisible).toFloat()
                 drawRect(
-                    color = Color.Black.copy(alpha = 0.05f),
-                    topLeft = Offset(plotLeft, yy - rowHeight / 2),
-                    size = androidx.compose.ui.geometry.Size(plotWidth, rowHeight),
+                    color = gridColor.copy(alpha = 0.05f),
+                    topLeft = Offset(0f, yy - rowHeight / 2),
+                    size = Size(size.width, rowHeight),
                 )
             }
             val isC = ((midi % 12) + 12) % 12 == 0
             drawLine(
-                color = Color.Black.copy(alpha = if (isC) 0.28f else 0.1f),
-                start = Offset(plotLeft, yy),
-                end = Offset(plotLeft + plotWidth, yy),
+                color = gridColor.copy(alpha = if (isC) 0.28f else 0.1f),
+                start = Offset(0f, yy),
+                end = Offset(size.width, yy),
                 strokeWidth = if (isC) 1.4f else 0.7f,
+            )
+            val labelVisible = yy >= plotTop - 2f && yy <= plotTop + plotHeight + 2f
+            if (labelVisible && (isC || semitonesVisible <= 28)) {
+                val label = textMeasurer.measure(PitchMath.noteName(midi.toDouble()), labelStyle)
+                drawText(label, topLeft = Offset(8.dp.toPx(), yy - label.size.height / 2f))
+            }
+        }
+
+        val firstSecond = floor(origin).toInt()
+        val lastSecond = ceil(origin + secondsVisible).toInt()
+        for (second in firstSecond..lastSecond) {
+            if (second < 0) continue
+            val xx = x(second.toDouble())
+            drawLine(
+                color = gridColor.copy(alpha = 0.12f),
+                start = Offset(xx, 0f),
+                end = Offset(xx, size.height),
+                strokeWidth = 1f,
+            )
+            val label = textMeasurer.measure("${second}s", labelStyle)
+            drawText(
+                label,
+                topLeft = Offset(xx - label.size.width / 2f, plotTop + plotHeight - label.size.height - 4.dp.toPx()),
             )
         }
 
@@ -94,11 +133,11 @@ fun PitchChart(
                 previousTime = sample.time
             }
         }
-        drawPath(path, Color(0xFF1565C0), style = Stroke(width = 5f, cap = StrokeCap.Round))
+        drawPath(path, curveColor, style = Stroke(width = 5f, cap = StrokeCap.Round))
 
         playhead?.let { head ->
             val xx = x(head)
-            drawLine(Color.Red.copy(alpha = 0.8f), Offset(xx, plotTop), Offset(xx, plotTop + plotHeight), 3f)
+            drawLine(Color.Red.copy(alpha = 0.8f), Offset(xx, 0f), Offset(xx, size.height), 3f)
         }
     }
 }
