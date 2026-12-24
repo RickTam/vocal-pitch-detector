@@ -51,8 +51,10 @@ final class PitchEngine: ObservableObject {
     private var demoActive = false
     private var tapInstalled = false
     private let metronome = Metronome()
+    private let keyTone = KeyTonePlayer()
     private var guidePlayer: AVAudioPlayer?
     private var pendingGuide: [GuideNote] = []
+    private var pressedKey: Int?
 
     var isSessionActive: Bool { isRecording || isPaused }
     var chartSamples: [PitchSample] { curveFilterEnabled ? filteredSamples : samples }
@@ -469,6 +471,28 @@ final class PitchEngine: ObservableObject {
     func setLockVertical(_ locked: Bool) {
         lockVertical = locked
         UserDefaults.standard.set(locked, forKey: "lockVertical")
+    }
+
+    func playKey(_ midi: Int) {
+        guard pressedKey != midi else { return }
+        pressedKey = midi
+        prepareKeyAudio()
+        keyTone.play(midi: midi)
+    }
+
+    func releaseKey() {
+        pressedKey = nil
+        keyTone.stop()
+    }
+
+    private func prepareKeyAudio() {
+        let session = AVAudioSession.sharedInstance()
+        if isRecording || isPaused || metronomeRunning {
+            try? session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .mixWithOthers])
+        } else {
+            try? session.setCategory(.playback, options: [.mixWithOthers])
+        }
+        try? session.setActive(true)
     }
 
     func rebuildPracticeGuide() {

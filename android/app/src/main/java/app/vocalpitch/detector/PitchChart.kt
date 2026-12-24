@@ -1,12 +1,21 @@
 package app.vocalpitch.detector
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -18,7 +27,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
+import android.view.HapticFeedbackConstants
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -47,9 +59,24 @@ fun PitchChart(
     beatsPerBar: Int = 4,
     guideNotes: List<GuideNote> = emptyList(),
     onViewportChange: (timeOrigin: Double, secondsVisible: Double, midiCenter: Double, semitonesVisible: Double) -> Unit,
+    onKeyDown: (Int) -> Unit = {},
+    onKeyUp: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val textMeasurer = rememberTextMeasurer()
+    val view = LocalView.current
+    val density = LocalDensity.current
+    var pressedMidi by remember { mutableStateOf<Int?>(null) }
+    val latestOrigin by rememberUpdatedState(timeOrigin)
+    val latestSeconds by rememberUpdatedState(secondsVisible)
+    val latestMidiCenter by rememberUpdatedState(midiCenter)
+    val latestSemitones by rememberUpdatedState(semitonesVisible)
+    val latestTopInset by rememberUpdatedState(topInset)
+    val latestBottomInset by rememberUpdatedState(bottomInset)
+    val latestLockVertical by rememberUpdatedState(lockVertical)
+    val latestKeyDown by rememberUpdatedState(onKeyDown)
+    val latestKeyUp by rememberUpdatedState(onKeyUp)
+    val latestViewportChange by rememberUpdatedState(onViewportChange)
     val gridColor = MaterialTheme.colorScheme.onSurface
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val curveColor = MaterialTheme.colorScheme.primary
@@ -59,15 +86,64 @@ fun PitchChart(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .pointerInput(timeOrigin, secondsVisible, midiCenter, semitonesVisible, topInset, bottomInset, keyboardWidthDp, lockVertical) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val plotWidth = max(1f, size.width - (keyboardWidthDp + 6).dp.toPx() - 8.dp.toPx())
-                    val plotHeight = max(1f, size.height - topInset - bottomInset)
-                    val nextOrigin = (timeOrigin - pan.x / plotWidth * secondsVisible).coerceAtLeast(0.0)
-                    val nextMidi = if (lockVertical) midiCenter else (midiCenter + pan.y / plotHeight * semitonesVisible).coerceIn(36.0, 96.0)
-                    val nextSeconds = (secondsVisible / zoom).coerceIn(2.0, 24.0)
-                    val nextSemitones = if (lockVertical) semitonesVisible else (semitonesVisible / zoom).coerceIn(8.0, 48.0)
-                    onViewportChange(nextOrigin, nextSeconds, nextMidi, nextSemitones)
+            .pointerInput(keyboardWidthDp) {
+                val keyboardWidthPx = with(density) { keyboardWidthDp.dp.toPx() }
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    if (down.position.x <= keyboardWidthPx) {
+                        var lastMidi: Int? = null
+                        fun strike(y: Float) {
+                            val plotHeight = max(1f, size.height - latestTopInset - latestBottomInset)
+                            val midiTop = latestMidiCenter + latestSemitones / 2
+                            val midi = midiTop - ((y - latestTopInset) / plotHeight) * latestSemitones
+                            val key = midi.roundToInt().coerceIn(24, 96)
+                            if (lastMidi == key) return
+                            lastMidi = key
+                            pressedMidi = key
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            latestKeyDown(key)
+                        }
+                        strike(down.position.y)
+                        down.consume()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            strike(change.position.y)
+                            change.consume()
+                        }
+                        pressedMidi = null
+                        latestKeyUp()
+                    } else {
+                        var origin = latestOrigin
+                        var seconds = latestSeconds
+                        var midi = latestMidiCenter
+                        var semitones = latestSemitones
+                        do {
+                            val event = awaitPointerEvent()
+                            val zoom = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            if (pan != Offset.Zero || zoom != 1f) {
+                                val plotWidth = max(1f, size.width - (keyboardWidthDp + 6).dp.toPx() - 8.dp.toPx())
+                                val plotHeight = max(1f, size.height - latestTopInset - latestBottomInset)
+                                origin = (origin - pan.x / plotWidth * seconds).coerceAtLeast(0.0)
+                                if (!latestLockVertical) {
+                                    midi = (midi + pan.y / plotHeight * semitones).coerceIn(36.0, 96.0)
+                                }
+                                seconds = (seconds / zoom).coerceIn(2.0, 24.0)
+                                if (!latestLockVertical) {
+                                    semitones = (semitones / zoom).coerceIn(8.0, 48.0)
+                                }
+                                latestViewportChange(origin, seconds, midi, semitones)
+                            }
+                            event.changes.forEach { change ->
+                                if (change.positionChanged()) change.consume()
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
                 }
             },
     ) {
@@ -89,7 +165,7 @@ fun PitchChart(
         val firstMidi = floor(midiAtScreenBottom).toInt()
         val lastMidi = ceil(midiAtScreenTop).toInt()
         val dark = curveColor == MonitorPalette.darkCurve
-        val highlightMidi = highlightedMidi(samples, playhead)
+        val highlightMidi = pressedMidi ?: highlightedMidi(samples, playhead)
         val keyBed = if (dark) MonitorPalette.darkKeyBed else MonitorPalette.lightKeyBed
         drawRect(
             keyBed,
@@ -108,6 +184,7 @@ fun PitchChart(
                     keyboardWidth = keyboardWidth,
                     dark = dark,
                     highlighted = highlightMidi == midi,
+                    pressed = pressedMidi == midi,
                     detailed = detailed,
                     curveColor = curveColor,
                 )
@@ -122,6 +199,7 @@ fun PitchChart(
                     keyboardWidth = keyboardWidth,
                     dark = dark,
                     highlighted = highlightMidi == midi,
+                    pressed = pressedMidi == midi,
                     detailed = detailed,
                     curveColor = curveColor,
                 )
@@ -269,6 +347,7 @@ private fun DrawScope.drawWhiteKey(
     keyboardWidth: Float,
     dark: Boolean,
     highlighted: Boolean,
+    pressed: Boolean,
     detailed: Boolean,
     curveColor: Color,
 ) {
@@ -302,8 +381,8 @@ private fun DrawScope.drawWhiteKey(
         )
     }
     if (highlighted) {
-        drawPath(path, curveColor.copy(alpha = 0.38f))
-        drawPath(path, Color.Black.copy(alpha = if (dark) 0.08f else 0.04f))
+        drawPath(path, curveColor.copy(alpha = if (pressed) 0.62f else 0.38f))
+        drawPath(path, Color.Black.copy(alpha = if (pressed) 0.16f else if (dark) 0.08f else 0.04f))
     }
 }
 
@@ -315,6 +394,7 @@ private fun DrawScope.drawBlackKey(
     keyboardWidth: Float,
     dark: Boolean,
     highlighted: Boolean,
+    pressed: Boolean,
     detailed: Boolean,
     curveColor: Color,
 ) {
@@ -372,7 +452,7 @@ private fun DrawScope.drawBlackKey(
         )
     }
     if (highlighted) {
-        drawPath(path, curveColor.copy(alpha = 0.46f))
+        drawPath(path, curveColor.copy(alpha = if (pressed) 0.7f else 0.46f))
     }
 }
 

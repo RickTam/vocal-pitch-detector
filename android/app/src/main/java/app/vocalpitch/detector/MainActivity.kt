@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
@@ -35,8 +34,6 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -130,6 +127,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onImportAudio = viewModel::importAudio,
                     onImportSong = viewModel::importPracticeSong,
+                    onKeyDown = viewModel::playKey,
+                    onKeyUp = viewModel::releaseKey,
                     onExportAudio = {
                         viewModel.currentAudioFile()?.let { file ->
                             shareFile(file, "audio/wav")
@@ -180,6 +179,8 @@ private fun PitchScreen(
     onPracticeSing: () -> Unit,
     onImportAudio: (android.net.Uri) -> Unit,
     onImportSong: (android.net.Uri) -> Unit,
+    onKeyDown: (Int) -> Unit,
+    onKeyUp: () -> Unit,
     onExportAudio: () -> Unit,
     onExportSong: () -> Unit,
 ) {
@@ -192,7 +193,6 @@ private fun PitchScreen(
     var showArchive by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
     var showPractice by remember { mutableStateOf(false) }
-    var appearanceMenu by remember { mutableStateOf(false) }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onImportAudio(uri)
     }
@@ -248,6 +248,8 @@ private fun PitchScreen(
                 midiCenter = midi
                 semitonesVisible = semitones
             },
+            onKeyDown = onKeyDown,
+            onKeyUp = onKeyUp,
             modifier = Modifier.fillMaxSize(),
         )
         Column(
@@ -285,24 +287,8 @@ private fun PitchScreen(
                     maxLines = 1,
                 )
                 Text(state.rangeText, style = MaterialTheme.typography.labelSmall)
-                Box {
-                    IconButton(onClick = { appearanceMenu = true }) {
-                        Icon(Icons.Filled.Contrast, contentDescription = "外观")
-                    }
-                    DropdownMenu(expanded = appearanceMenu, onDismissRequest = { appearanceMenu = false }) {
-                        AppearancePreference.entries.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(option.title) },
-                                onClick = {
-                                    onAppearance(option)
-                                    appearanceMenu = false
-                                },
-                            )
-                        }
-                    }
-                }
                 IconButton(onClick = { showTools = true }) {
-                    Icon(Icons.Filled.Tune, contentDescription = "功能")
+                    Icon(Icons.Filled.Tune, contentDescription = "设置")
                 }
                 IconButton(onClick = onDemo, enabled = !state.recording && !state.paused) {
                     Icon(Icons.Filled.GraphicEq, contentDescription = "示例")
@@ -410,9 +396,17 @@ private fun PitchScreen(
     if (showTools) {
         AlertDialog(
             onDismissRequest = { showTools = false },
-            title = { Text("功能") },
+            title = { Text("设置") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text("主题")
+                    Row {
+                        AppearancePreference.entries.forEach { option ->
+                            TextButton(onClick = { onAppearance(option) }) {
+                                Text(if (appearance == option) "· ${option.title}" else option.title)
+                            }
+                        }
+                    }
                     ToolSwitch("曲线滤波", state.curveFilterEnabled, onCurveFilter)
                     ToolSwitch("锁定纵向滚动", state.lockVertical, onLockVertical)
                     ToolSwitch("横轴节拍刻度", state.beatGridEnabled, onBeatGrid)

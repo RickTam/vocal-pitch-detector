@@ -86,6 +86,8 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
     private var demoTime = 0.0
     private var demoPhase = 0.0
     private val metronome = Metronome(viewModelScope)
+    private val keyTone = KeyTonePlayer()
+    private var pressedKey: Int? = null
     private var guidePlayer: MediaPlayer? = null
     private var pendingGuide: List<GuideNote> = emptyList()
     private var activeSampleRate = SAMPLE_RATE
@@ -502,6 +504,17 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(lockVertical = locked) }
     }
 
+    fun playKey(midi: Int) {
+        if (pressedKey == midi) return
+        pressedKey = midi
+        keyTone.play(midi)
+    }
+
+    fun releaseKey() {
+        pressedKey = null
+        keyTone.stop()
+    }
+
     fun updatePractice(
         startMidi: Int = _state.value.practiceStartMidi,
         pattern: PracticePattern = _state.value.practicePattern,
@@ -640,6 +653,7 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         metronome.stop()
+        keyTone.stop()
         guidePlayer?.release()
         stopPlayback()
         stopCapture()

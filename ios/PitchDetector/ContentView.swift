@@ -58,7 +58,9 @@ struct ContentView: View {
                     metronomeBPM: engine.metronomeBPM,
                     beatsPerBar: engine.beatsPerBar,
                     guideNotes: engine.guideNotes,
-                    onUserMoved: { engine.followLive = false }
+                    onUserMoved: { engine.followLive = false },
+                    onKeyDown: { engine.playKey($0) },
+                    onKeyUp: { engine.releaseKey() }
                 )
                 .ignoresSafeArea()
             }
@@ -91,10 +93,7 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: "slider.horizontal.3")
                     }
-                    .accessibilityLabel("功能")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    appearanceMenu
+                    .accessibilityLabel("设置")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -243,29 +242,6 @@ struct ContentView: View {
         engine.isRecording ? MonitorPalette.pause(resolvedScheme) : MonitorPalette.record(resolvedScheme)
     }
 
-    private var appearanceMenu: some View {
-        Menu {
-            ForEach(AppearancePreference.allCases) { option in
-                Button {
-                    appearanceRaw = option.rawValue
-                    applyWindowStyle()
-                    DispatchQueue.main.async {
-                        applyWindowStyle()
-                    }
-                } label: {
-                    if option == appearance {
-                        Label(option.title, systemImage: "checkmark")
-                    } else {
-                        Text(option.title)
-                    }
-                }
-            }
-        } label: {
-            Image(systemName: appearance == .dark ? "moon.fill" : "circle.lefthalf.filled")
-        }
-        .accessibilityLabel("外观")
-    }
-
     private var archiveSheet: some View {
         NavigationStack {
             List(engine.savedTakes) { take in
@@ -293,6 +269,22 @@ struct ContentView: View {
     private var toolsSheet: some View {
         NavigationStack {
             Form {
+                Section("外观") {
+                    Picker("主题", selection: Binding(
+                        get: { appearance },
+                        set: { option in
+                            appearanceRaw = option.rawValue
+                            applyWindowStyle()
+                            DispatchQueue.main.async {
+                                applyWindowStyle()
+                            }
+                        }
+                    )) {
+                        ForEach(AppearancePreference.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                }
                 Section("曲线") {
                     Toggle("曲线滤波", isOn: Binding(
                         get: { engine.curveFilterEnabled },
@@ -362,7 +354,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .navigationTitle("功能")
+            .navigationTitle("设置")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { showTools = false }

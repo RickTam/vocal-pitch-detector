@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct PitchChartView: View {
     let samples: [PitchSample]
@@ -19,8 +20,13 @@ struct PitchChartView: View {
     var beatsPerBar = 4
     var guideNotes: [GuideNote] = []
     var onUserMoved: () -> Void
+    var onKeyDown: (Int) -> Void = { _ in }
+    var onKeyUp: () -> Void = {}
     @State private var lastDrag = CGSize.zero
     @State private var lastScale = 1.0
+    @State private var keyboardGesture = false
+    @State private var pressedMidi: Int?
+    @State private var keyHaptic = UIImpactFeedbackGenerator(style: .rigid)
     private var plotLeading: CGFloat { keyboardWidth + 6 }
 
     var body: some View {
@@ -31,6 +37,8 @@ struct PitchChartView: View {
             .background(MonitorPalette.canvas(scheme))
             .gesture(dragGesture(in: proxy.size))
             .simultaneousGesture(zoomGesture)
+            .onAppear { keyHaptic.prepare() }
+            .onDisappear { releasePressedKey() }
         }
     }
 
@@ -246,8 +254,9 @@ struct PitchChartView: View {
             context.stroke(shine, with: .color(Color.white.opacity(scheme == .dark ? 0.28 : 0.8)), lineWidth: 0.6)
         }
         if highlighted {
-            context.fill(path, with: .color(MonitorPalette.curve(scheme).opacity(0.38)))
-            context.fill(path, with: .color(Color.black.opacity(scheme == .dark ? 0.08 : 0.04)))
+            let pressed = pressedMidi == midi
+            context.fill(path, with: .color(MonitorPalette.curve(scheme).opacity(pressed ? 0.62 : 0.38)))
+            context.fill(path, with: .color(Color.black.opacity(pressed ? 0.16 : (scheme == .dark ? 0.08 : 0.04))))
         }
     }
 
@@ -310,7 +319,7 @@ struct PitchChartView: View {
             context.stroke(shine, with: .color(MonitorPalette.blackKeyHighlight(scheme)), lineWidth: 0.7)
         }
         if highlighted {
-            context.fill(path, with: .color(MonitorPalette.curve(scheme).opacity(0.46)))
+            context.fill(path, with: .color(MonitorPalette.curve(scheme).opacity(pressedMidi == midi ? 0.7 : 0.46)))
         }
     }
 
@@ -329,6 +338,7 @@ struct PitchChartView: View {
     }
 
     private var highlightedMidi: Int? {
+        if let pressedMidi { return pressedMidi }
         if let playhead {
             let nearest = samples.min { abs($0.time - playhead) < abs($1.time - playhead) }
             if let midi = nearest?.midi { return Int(midi.rounded()) }
@@ -340,8 +350,13 @@ struct PitchChartView: View {
     }
 
     private func dragGesture(in size: CGSize) -> some Gesture {
-        DragGesture()
+        DragGesture(minimumDistance: 0)
             .onChanged { value in
+                if keyboardGesture || value.startLocation.x <= keyboardWidth {
+                    keyboardGesture = true
+                    pressKey(at: value.location.y, in: size)
+                    return
+                }
                 onUserMoved()
                 let plotWidth = max(1, size.width - plotLeading - 8)
                 let plotHeight = max(1, size.height - topInset - bottomInset)
@@ -357,7 +372,29 @@ struct PitchChartView: View {
             }
             .onEnded { _ in
                 lastDrag = .zero
+                if keyboardGesture {
+                    releasePressedKey()
+                }
+                keyboardGesture = false
             }
+    }
+
+    private func pressKey(at y: CGFloat, in size: CGSize) {
+        let plotHeight = max(1, size.height - topInset - bottomInset)
+        let midiTop = midiCenter + semitonesVisible / 2
+        let midi = midiTop - Double((y - topInset) / plotHeight) * semitonesVisible
+        let key = min(96, max(24, Int(midi.rounded())))
+        guard pressedMidi != key else { return }
+        pressedMidi = key
+        keyHaptic.impactOccurred(intensity: 0.9)
+        keyHaptic.prepare()
+        onKeyDown(key)
+    }
+
+    private func releasePressedKey() {
+        guard pressedMidi != nil else { return }
+        pressedMidi = nil
+        onKeyUp()
     }
 
     private var zoomGesture: some Gesture {

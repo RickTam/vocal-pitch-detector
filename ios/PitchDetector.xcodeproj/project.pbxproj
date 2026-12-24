@@ -12,6 +12,7 @@
 		1037D5195505C190FEE28E8D /* PracticeGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = D82D8B7F8CD1FD9E49532404 /* PracticeGuide.swift */; };
 		1078DBE409E883C6E53375E6 /* Metronome.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0B2B453BEB0A95C8BB3C1F8 /* Metronome.swift */; };
 		3383347076091EC8DA9138B3 /* PitchChartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CB456D44B3D8B2D5AC2FFF6 /* PitchChartView.swift */; };
+		40AD2639A725FC36DA099794 /* KeyTonePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14A323CF9370DC3DE6CE55E6 /* KeyTonePlayer.swift */; };
 		7967E66CA6B68A3D7D1FF4C2 /* CurveFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19BABC9B15B30F0878E77BF /* CurveFilter.swift */; };
 		870AEFF3EDFD3395C6431FD2 /* pitch_detector.c in Sources */ = {isa = PBXBuildFile; fileRef = E6F7C588808802E6F073004A /* pitch_detector.c */; };
 		A08B795E0208812CFE9222E8 /* MonitorPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15C1FC282269FEFD165C6A99 /* MonitorPalette.swift */; };
@@ -24,6 +25,7 @@
 /* Begin PBXFileReference section */
 		084A952B0461BAC3E1037DA7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		09D046E9D3B669F2B8521F2C /* PitchDetectorApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchDetectorApp.swift; sourceTree = "<group>"; };
+		14A323CF9370DC3DE6CE55E6 /* KeyTonePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyTonePlayer.swift; sourceTree = "<group>"; };
 		15C1FC282269FEFD165C6A99 /* MonitorPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorPalette.swift; sourceTree = "<group>"; };
 		1B921B9A26828048D6A5FA8C /* AppearancePreference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearancePreference.swift; sourceTree = "<group>"; };
 		34906E7282F16F96611F8FF3 /* PitchEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchEngine.swift; sourceTree = "<group>"; };
@@ -65,6 +67,7 @@
 				399E69C06FBF93DA62EF2F21 /* ContentView.swift */,
 				D19BABC9B15B30F0878E77BF /* CurveFilter.swift */,
 				084A952B0461BAC3E1037DA7 /* Info.plist */,
+				14A323CF9370DC3DE6CE55E6 /* KeyTonePlayer.swift */,
 				D0B2B453BEB0A95C8BB3C1F8 /* Metronome.swift */,
 				15C1FC282269FEFD165C6A99 /* MonitorPalette.swift */,
 				7CB456D44B3D8B2D5AC2FFF6 /* PitchChartView.swift */,
@@ -170,6 +173,7 @@
 				C05EC8D5E44C2CF49792EE59 /* AppearancePreference.swift in Sources */,
 				0FE8B33326BB3FCB789C9DFE /* ContentView.swift in Sources */,
 				7967E66CA6B68A3D7D1FF4C2 /* CurveFilter.swift in Sources */,
+				40AD2639A725FC36DA099794 /* KeyTonePlayer.swift in Sources */,
 				1078DBE409E883C6E53375E6 /* Metronome.swift in Sources */,
 				A08B795E0208812CFE9222E8 /* MonitorPalette.swift in Sources */,
 				3383347076091EC8DA9138B3 /* PitchChartView.swift in Sources */,
