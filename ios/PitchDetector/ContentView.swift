@@ -78,7 +78,7 @@ struct ContentView: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
                         Text(principalTitle)
-                            .font(.system(size: 20, weight: .semibold, design: .rounded))
+                            .font(.system(size: engine.currentHz > 0 ? 26 : 20, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                         Text(principalDetail)
                             .font(.caption2)
