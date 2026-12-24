@@ -219,6 +219,7 @@ fun PitchChart(
                     keyboardWidth = keyboardWidth,
                     textMeasurer = textMeasurer,
                     labelStyle = labelStyle,
+                    highlighted = highlightMidi == midi,
                 )
             }
         }
@@ -425,26 +426,36 @@ private fun DrawScope.drawNoteLabel(
     keyboardWidth: Float,
     textMeasurer: androidx.compose.ui.text.TextMeasurer,
     labelStyle: TextStyle,
+    highlighted: Boolean,
 ) {
-    if (rowHeight < 11.dp.toPx() || keyboardWidth < 28.dp.toPx()) return
+    if (keyboardWidth < 28.dp.toPx()) return
     if (yy < -rowHeight || yy > canvasHeight + rowHeight) return
     val black = PitchMath.isBlackKey(midi)
     val isC = ((midi % 12) + 12) % 12 == 0
+    val fitted = minOf(10.5.sp.toPx(), minOf(rowHeight * 0.36f, keyboardWidth * if (black) 0.25f else 0.27f))
+    // Below this size every key name becomes too small to read, so keep only octave landmarks.
+    val showEveryNote = rowHeight >= 18.dp.toPx() && fitted >= 8.sp.toPx()
+    if (!showEveryNote && !isC && !highlighted) return
     val name = PitchMath.noteName(midi.toDouble())
     val maxWidth = if (black) keyboardWidth * 0.74f - 5.dp.toPx() else keyboardWidth - 7.dp.toPx()
-    var labelPx = minOf(10.5.sp.toPx(), minOf(rowHeight * 0.36f, keyboardWidth * if (black) 0.25f else 0.27f))
+    var labelPx = if (showEveryNote) fitted else minOf(10.5.sp.toPx(), maxOf(9.sp.toPx(), keyboardWidth * 0.32f))
+    val minimumPx = 8.sp.toPx()
     var style = labelStyle.copy(
         color = if (black) Color.White.copy(alpha = 0.94f) else MonitorPalette.lightInk.copy(alpha = 0.8f),
         fontSize = labelPx.toSp(),
-        fontWeight = if (isC) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
+        fontWeight = if (isC || !showEveryNote) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
     )
     var label = textMeasurer.measure(name, style)
-    while (label.size.width > maxWidth && labelPx > 6.4.sp.toPx()) {
+    while (label.size.width > maxWidth && labelPx > minimumPx) {
         labelPx -= 0.4.sp.toPx()
         style = style.copy(fontSize = labelPx.toSp())
         label = textMeasurer.measure(name, style)
     }
-    val maxHeight = max(rowHeight * if (black) 1.06f else 1.35f, 8.dp.toPx())
+    val maxHeight = if (showEveryNote) {
+        max(rowHeight * if (black) 1.06f else 1.35f, 8.dp.toPx())
+    } else {
+        max(rowHeight * 2.4f, 16.dp.toPx())
+    }
     if (label.size.width > maxWidth || label.size.height > maxHeight) return
     val labelX = if (black) keyboardWidth * 0.37f - label.size.width / 2f else keyboardWidth - label.size.width - 3.5.dp.toPx()
     drawText(label, topLeft = Offset(labelX, yy - label.size.height / 2f))

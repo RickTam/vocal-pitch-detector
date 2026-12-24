@@ -208,7 +208,15 @@ struct PitchChartView: View {
             drawBlackKey(context: clipped, midi: midi, rowHeight: rowHeight, pitchY: y, canvasHeight: canvasHeight, highlighted: highlight == midi, detailed: detailed)
         }
         for midi in drawFirst...drawLast {
-            drawNoteLabel(context: clipped, midi: midi, rowHeight: rowHeight, width: width, pitchY: y, canvasHeight: canvasHeight)
+            drawNoteLabel(
+                context: clipped,
+                midi: midi,
+                rowHeight: rowHeight,
+                width: width,
+                pitchY: y,
+                canvasHeight: canvasHeight,
+                highlighted: highlight == midi
+            )
         }
         var edge = Path()
         edge.move(to: CGPoint(x: width, y: 0))
@@ -293,32 +301,41 @@ struct PitchChartView: View {
         rowHeight: CGFloat,
         width: CGFloat,
         pitchY: (Double) -> CGFloat,
-        canvasHeight: CGFloat
+        canvasHeight: CGFloat,
+        highlighted: Bool
     ) {
         let yy = pitchY(Double(midi))
-        guard rowHeight >= 11, width >= 28, yy >= -rowHeight, yy <= canvasHeight + rowHeight else { return }
+        guard width >= 28, yy >= -rowHeight, yy <= canvasHeight + rowHeight else { return }
         let black = PitchMath.isBlackKey(midi: midi)
         let isC = ((midi % 12) + 12) % 12 == 0
+        let fitted = min(10.5, min(rowHeight * 0.36, black ? width * 0.25 : width * 0.27))
+        // Below this size every key name becomes too small to read, so keep only octave landmarks.
+        let showEveryNote = rowHeight >= 18 && fitted >= 8
+        guard showEveryNote || isC || highlighted else { return }
         let name = PitchMath.noteName(midi: Double(midi))
         let labelColor = black ? Color.white.opacity(0.94) : MonitorPalette.ink(.light).opacity(0.8)
         let maxWidth = black ? width * 0.74 - 5 : width - 7
-        var fontSize = min(10.5, min(rowHeight * 0.36, black ? width * 0.25 : width * 0.27))
+        var fontSize = showEveryNote ? fitted : min(10.5, max(9, width * 0.32))
+        let minimumSize: CGFloat = 8
         var resolved = context.resolve(
             Text(name)
-                .font(.system(size: fontSize, weight: isC ? .semibold : .regular))
+                .font(.system(size: fontSize, weight: isC || !showEveryNote ? .semibold : .regular))
                 .foregroundStyle(labelColor)
         )
         var textSize = resolved.measure(in: CGSize(width: 80, height: 24))
-        while textSize.width > maxWidth, fontSize > 6.4 {
+        while textSize.width > maxWidth, fontSize > minimumSize {
             fontSize -= 0.4
             resolved = context.resolve(
                 Text(name)
-                    .font(.system(size: fontSize, weight: isC ? .semibold : .regular))
+                    .font(.system(size: fontSize, weight: isC || !showEveryNote ? .semibold : .regular))
                     .foregroundStyle(labelColor)
             )
             textSize = resolved.measure(in: CGSize(width: 80, height: 24))
         }
-        guard textSize.width <= maxWidth, textSize.height <= max(rowHeight * (black ? 1.06 : 1.35), 8) else { return }
+        let maxHeight = showEveryNote
+            ? max(rowHeight * (black ? 1.06 : 1.35), 8)
+            : max(rowHeight * 2.4, 16)
+        guard textSize.width <= maxWidth, textSize.height <= maxHeight else { return }
         let x = black ? width * 0.37 : width - textSize.width / 2 - 3.5
         context.draw(resolved, at: CGPoint(x: x, y: yy))
     }
