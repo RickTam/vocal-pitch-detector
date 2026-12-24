@@ -104,16 +104,19 @@ struct PitchChartView: View {
             let beat = 60.0 / max(40, metronomeBPM)
             let firstBeat = Int(floor(origin / beat))
             let lastBeat = Int(ceil((origin + secondsVisible) / beat))
+            let beats = max(1, beatsPerBar)
+            let beatSpacing = plot.width / CGFloat(secondsVisible) * CGFloat(beat)
+            let labelStride = beatLabelStride(beatSpacing: beatSpacing, beatsPerBar: beats, minSpacing: 22)
             if firstBeat <= lastBeat {
                 for index in firstBeat...lastBeat where index >= 0 {
                     let xx = x(for: Double(index) * beat)
-                    let accent = index % max(1, beatsPerBar) == 0
+                    let accent = index % beats == 0
                     var line = Path()
                     line.move(to: CGPoint(x: xx, y: plot.minY))
                     line.addLine(to: CGPoint(x: xx, y: plot.maxY))
                     context.stroke(line, with: .color(MonitorPalette.ink(scheme).opacity(accent ? 0.18 : 0.08)), lineWidth: accent ? 1 : 0.5)
-                    if xx >= plot.minX + 16 && xx <= plot.maxX - 8 {
-                        let beatInBar = index % max(1, beatsPerBar) + 1
+                    if index % labelStride == 0, xx >= plot.minX + 16 && xx <= plot.maxX - 8 {
+                        let beatInBar = index % beats + 1
                         context.draw(
                             Text("\(beatInBar)").font(.caption2).foregroundStyle(MonitorPalette.muted(scheme)),
                             at: CGPoint(x: xx, y: plot.maxY - 12)
@@ -124,6 +127,12 @@ struct PitchChartView: View {
         } else {
             let firstSecond = Int(floor(origin))
             let lastSecond = Int(ceil(origin + secondsVisible))
+            let widest = context.resolve(
+                Text("\(max(lastSecond, 0))s").font(.caption2).foregroundStyle(MonitorPalette.muted(scheme))
+            )
+            let minSpacing = widest.measure(in: CGSize(width: 80, height: 20)).width + 12
+            let pixelsPerSecond = plot.width / CGFloat(max(secondsVisible, 0.001))
+            let step = timeLabelStep(pixelsPerSecond: pixelsPerSecond, minSpacing: minSpacing)
             if firstSecond <= lastSecond {
                 for second in firstSecond...lastSecond where second >= 0 {
                     let xx = x(for: Double(second))
@@ -131,7 +140,7 @@ struct PitchChartView: View {
                     line.move(to: CGPoint(x: xx, y: plot.minY))
                     line.addLine(to: CGPoint(x: xx, y: plot.maxY))
                     context.stroke(line, with: .color(MonitorPalette.ink(scheme).opacity(0.08)), lineWidth: 0.5)
-                    if xx >= plot.minX + 16 && xx <= plot.maxX - 8 {
+                    if second % step == 0, xx >= plot.minX + 16 && xx <= plot.maxX - 8 {
                         context.draw(
                             Text("\(second)s").font(.caption2).foregroundStyle(MonitorPalette.muted(scheme)),
                             at: CGPoint(x: xx, y: plot.maxY - 12)
@@ -338,6 +347,23 @@ struct PitchChartView: View {
         guard textSize.width <= maxWidth, textSize.height <= maxHeight else { return }
         let x = black ? width * 0.37 : width - textSize.width / 2 - 3.5
         context.draw(resolved, at: CGPoint(x: x, y: yy))
+    }
+
+    private func timeLabelStep(pixelsPerSecond: CGFloat, minSpacing: CGFloat) -> Int {
+        for step in [1, 2, 5, 10, 15, 30, 60] where CGFloat(step) * pixelsPerSecond >= minSpacing {
+            return step
+        }
+        return 60
+    }
+
+    private func beatLabelStride(beatSpacing: CGFloat, beatsPerBar: Int, minSpacing: CGFloat) -> Int {
+        if beatSpacing >= minSpacing { return 1 }
+        var bars = 1
+        let barSpacing = beatSpacing * CGFloat(beatsPerBar)
+        while CGFloat(bars) * barSpacing < minSpacing, bars < 16 {
+            bars *= 2
+        }
+        return beatsPerBar * bars
     }
 
     private func whiteKeySpan(midi: Int, pitchY: (Double) -> CGFloat) -> (top: CGFloat, bottom: CGFloat) {

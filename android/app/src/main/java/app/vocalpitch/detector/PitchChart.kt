@@ -251,18 +251,21 @@ fun PitchChart(
             val beat = 60.0 / metronomeBPM.coerceAtLeast(40.0)
             val firstBeat = floor(origin / beat).toInt()
             val lastBeat = ceil((origin + secondsVisible) / beat).toInt()
+            val beats = beatsPerBar.coerceAtLeast(1)
+            val beatSpacing = (plotWidth / secondsVisible.toFloat()) * beat.toFloat()
+            val labelStride = beatLabelStride(beatSpacing, beats, 22.dp.toPx())
             for (index in firstBeat..lastBeat) {
                 if (index < 0) continue
                 val xx = x(index * beat)
-                val accent = index % beatsPerBar.coerceAtLeast(1) == 0
+                val accent = index % beats == 0
                 drawLine(
                     color = gridColor.copy(alpha = if (accent) 0.22f else 0.1f),
                     start = Offset(xx, plotTop),
                     end = Offset(xx, plotTop + plotHeight),
                     strokeWidth = if (accent) 1.6f else 1f,
                 )
-                if (xx >= plotLeft + 16.dp.toPx() && xx <= plotLeft + plotWidth - 8.dp.toPx()) {
-                    val text = "${index % beatsPerBar.coerceAtLeast(1) + 1}"
+                if (index % labelStride == 0 && xx >= plotLeft + 16.dp.toPx() && xx <= plotLeft + plotWidth - 8.dp.toPx()) {
+                    val text = "${index % beats + 1}"
                     val label = textMeasurer.measure(text, labelStyle)
                     drawText(
                         label,
@@ -273,6 +276,10 @@ fun PitchChart(
         } else {
             val firstSecond = floor(origin).toInt()
             val lastSecond = ceil(origin + secondsVisible).toInt()
+            val widest = textMeasurer.measure("${max(lastSecond, 0)}s", labelStyle)
+            val minSpacing = widest.size.width + 12.dp.toPx()
+            val pixelsPerSecond = plotWidth / secondsVisible.toFloat().coerceAtLeast(0.001f)
+            val step = timeLabelStep(pixelsPerSecond, minSpacing)
             for (second in firstSecond..lastSecond) {
                 if (second < 0) continue
                 val xx = x(second.toDouble())
@@ -282,7 +289,7 @@ fun PitchChart(
                     end = Offset(xx, plotTop + plotHeight),
                     strokeWidth = 1f,
                 )
-                if (xx >= plotLeft + 16.dp.toPx() && xx <= plotLeft + plotWidth - 8.dp.toPx()) {
+                if (second % step == 0 && xx >= plotLeft + 16.dp.toPx() && xx <= plotLeft + plotWidth - 8.dp.toPx()) {
                     val label = textMeasurer.measure("${second}s", labelStyle)
                     drawText(
                         label,
@@ -490,4 +497,21 @@ private fun highlightedMidi(samples: List<PitchSample>, playhead: Double?): Int?
         nearest?.midi?.let { return it.roundToInt() }
     }
     return samples.lastOrNull { it.midi != null }?.midi?.roundToInt()
+}
+
+private fun timeLabelStep(pixelsPerSecond: Float, minSpacing: Float): Int {
+    for (step in intArrayOf(1, 2, 5, 10, 15, 30, 60)) {
+        if (step * pixelsPerSecond >= minSpacing) return step
+    }
+    return 60
+}
+
+private fun beatLabelStride(beatSpacing: Float, beatsPerBar: Int, minSpacing: Float): Int {
+    if (beatSpacing >= minSpacing) return 1
+    var bars = 1
+    val barSpacing = beatSpacing * beatsPerBar
+    while (bars * barSpacing < minSpacing && bars < 16) {
+        bars *= 2
+    }
+    return beatsPerBar * bars
 }
