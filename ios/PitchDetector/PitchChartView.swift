@@ -12,11 +12,16 @@ struct PitchChartView: View {
     @Binding var midiCenter: Double
     @Binding var semitonesVisible: Double
     var scheme: ColorScheme
+    var keyboardWidth: CGFloat = 54
+    var lockVertical = false
+    var beatGridEnabled = false
+    var metronomeBPM = 80.0
+    var beatsPerBar = 4
+    var guideNotes: [GuideNote] = []
     var onUserMoved: () -> Void
     @State private var lastDrag = CGSize.zero
     @State private var lastScale = 1.0
-    private let keyboardWidth: CGFloat = 54
-    private let plotLeading: CGFloat = 60
+    private var plotLeading: CGFloat { keyboardWidth + 6 }
 
     var body: some View {
         GeometryReader { proxy in
@@ -82,22 +87,53 @@ struct PitchChartView: View {
             }
         }
 
-        let firstSecond = Int(floor(origin))
-        let lastSecond = Int(ceil(origin + secondsVisible))
-        if firstSecond <= lastSecond {
-            for second in firstSecond...lastSecond where second >= 0 {
-                let xx = x(for: Double(second))
-                var line = Path()
-                line.move(to: CGPoint(x: xx, y: plot.minY))
-                line.addLine(to: CGPoint(x: xx, y: plot.maxY))
-                context.stroke(line, with: .color(MonitorPalette.ink(scheme).opacity(0.08)), lineWidth: 0.5)
-                if xx >= plot.minX + 16 && xx <= plot.maxX - 8 {
-                    context.draw(
-                        Text("\(second)s").font(.caption2).foregroundStyle(MonitorPalette.muted(scheme)),
-                        at: CGPoint(x: xx, y: plot.maxY - 12)
-                    )
+        if beatGridEnabled {
+            let beat = 60.0 / max(40, metronomeBPM)
+            let firstBeat = Int(floor(origin / beat))
+            let lastBeat = Int(ceil((origin + secondsVisible) / beat))
+            if firstBeat <= lastBeat {
+                for index in firstBeat...lastBeat where index >= 0 {
+                    let xx = x(for: Double(index) * beat)
+                    let accent = index % max(1, beatsPerBar) == 0
+                    var line = Path()
+                    line.move(to: CGPoint(x: xx, y: plot.minY))
+                    line.addLine(to: CGPoint(x: xx, y: plot.maxY))
+                    context.stroke(line, with: .color(MonitorPalette.ink(scheme).opacity(accent ? 0.18 : 0.08)), lineWidth: accent ? 1 : 0.5)
+                    if xx >= plot.minX + 16 && xx <= plot.maxX - 8 {
+                        let beatInBar = index % max(1, beatsPerBar) + 1
+                        context.draw(
+                            Text("\(beatInBar)").font(.caption2).foregroundStyle(MonitorPalette.muted(scheme)),
+                            at: CGPoint(x: xx, y: plot.maxY - 12)
+                        )
+                    }
                 }
             }
+        } else {
+            let firstSecond = Int(floor(origin))
+            let lastSecond = Int(ceil(origin + secondsVisible))
+            if firstSecond <= lastSecond {
+                for second in firstSecond...lastSecond where second >= 0 {
+                    let xx = x(for: Double(second))
+                    var line = Path()
+                    line.move(to: CGPoint(x: xx, y: plot.minY))
+                    line.addLine(to: CGPoint(x: xx, y: plot.maxY))
+                    context.stroke(line, with: .color(MonitorPalette.ink(scheme).opacity(0.08)), lineWidth: 0.5)
+                    if xx >= plot.minX + 16 && xx <= plot.maxX - 8 {
+                        context.draw(
+                            Text("\(second)s").font(.caption2).foregroundStyle(MonitorPalette.muted(scheme)),
+                            at: CGPoint(x: xx, y: plot.maxY - 12)
+                        )
+                    }
+                }
+            }
+        }
+
+        for note in guideNotes {
+            let left = x(for: note.start)
+            let right = x(for: note.start + note.duration)
+            let yy = y(for: Double(note.midi))
+            let rect = CGRect(x: left, y: yy - 3.5, width: max(2, right - left), height: 7)
+            context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(MonitorPalette.curve(scheme).opacity(0.22)))
         }
 
         var path = Path()
@@ -117,7 +153,9 @@ struct PitchChartView: View {
             }
             previousTime = sample.time
         }
-        context.stroke(path, with: .color(MonitorPalette.curve(scheme)), style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
+        var clippedCurve = context
+        clippedCurve.clip(to: Path(plot))
+        clippedCurve.stroke(path, with: .color(MonitorPalette.curve(scheme)), style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
 
         if let playhead {
             let xx = x(for: playhead)
@@ -310,7 +348,9 @@ struct PitchChartView: View {
                 let dx = value.translation.width - lastDrag.width
                 let dy = value.translation.height - lastDrag.height
                 timeOrigin -= Double(dx / plotWidth) * secondsVisible
-                midiCenter += Double(dy / plotHeight) * semitonesVisible
+                if !lockVertical {
+                    midiCenter += Double(dy / plotHeight) * semitonesVisible
+                }
                 timeOrigin = max(0, timeOrigin)
                 midiCenter = min(96, max(36, midiCenter))
                 lastDrag = value.translation
@@ -326,7 +366,9 @@ struct PitchChartView: View {
                 onUserMoved()
                 let factor = Double(scale / lastScale)
                 secondsVisible = min(24, max(2, secondsVisible / factor))
-                semitonesVisible = min(48, max(8, semitonesVisible / factor))
+                if !lockVertical {
+                    semitonesVisible = min(48, max(8, semitonesVisible / factor))
+                }
                 lastScale = scale
             }
             .onEnded { _ in

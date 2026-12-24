@@ -29,3 +29,5 @@ targets:
       INFOPLIST_KEY_UIViewControllerBasedStatusBarAppearance: YES
     info:
       path: PitchDetector/Info.plist
+      properties:
+        NSMicrophoneUsageDescription: 需要使用麦克风来检测唱歌的音高。

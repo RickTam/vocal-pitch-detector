@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -41,7 +42,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
+import android.content.Intent
+import androidx.core.content.FileProvider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -101,15 +108,49 @@ class MainActivity : ComponentActivity() {
                         else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
                     onEnd = viewModel::endSession,
-                    onNew = viewModel::newTake,
+                    onNew = { viewModel.newTake() },
                     onPlay = viewModel::togglePlayback,
                     onSave = viewModel::saveCurrentTake,
                     onDemo = viewModel::playDemoPhrase,
                     onOpen = viewModel::open,
                     onUserMoved = viewModel::userMovedChart,
+                    onCurveFilter = viewModel::setCurveFilter,
+                    onBeatGrid = viewModel::setBeatGrid,
+                    onBPM = viewModel::setMetronomeBPM,
+                    onBeatsPerBar = viewModel::setBeatsPerBar,
+                    onMetronome = viewModel::toggleMetronome,
+                    onKeyboardSize = viewModel::setKeyboardSize,
+                    onLockVertical = viewModel::setLockVertical,
+                    onPracticeChange = viewModel::updatePractice,
+                    onShowGuide = viewModel::rebuildPracticeGuide,
+                    onPlayGuide = viewModel::playPracticeGuide,
+                    onPracticeSing = {
+                        viewModel.markPracticeSinging()
+                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    onImportAudio = viewModel::importAudio,
+                    onImportSong = viewModel::importPracticeSong,
+                    onExportAudio = {
+                        viewModel.currentAudioFile()?.let { file ->
+                            shareFile(file, "audio/wav")
+                        }
+                    },
+                    onExportSong = {
+                        shareFile(viewModel.exportPracticeSong(), "application/json")
+                    },
                 )
             }
         }
+    }
+
+    private fun shareFile(file: java.io.File, mime: String) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, "导出"))
     }
 }
 
@@ -126,6 +167,21 @@ private fun PitchScreen(
     onDemo: () -> Unit,
     onOpen: (SavedTake) -> Unit,
     onUserMoved: () -> Unit,
+    onCurveFilter: (Boolean) -> Unit,
+    onBeatGrid: (Boolean) -> Unit,
+    onBPM: (Double) -> Unit,
+    onBeatsPerBar: (Int) -> Unit,
+    onMetronome: () -> Unit,
+    onKeyboardSize: (KeyboardSize) -> Unit,
+    onLockVertical: (Boolean) -> Unit,
+    onPracticeChange: (Int, PracticePattern, PracticeDirection, SequenceShift, Int) -> Unit,
+    onShowGuide: () -> Unit,
+    onPlayGuide: () -> Unit,
+    onPracticeSing: () -> Unit,
+    onImportAudio: (android.net.Uri) -> Unit,
+    onImportSong: (android.net.Uri) -> Unit,
+    onExportAudio: () -> Unit,
+    onExportSong: () -> Unit,
 ) {
     var timeOrigin by remember { mutableDoubleStateOf(0.0) }
     var secondsVisible by remember { mutableDoubleStateOf(8.0) }
@@ -134,7 +190,33 @@ private fun PitchScreen(
     var topBarHeight by remember { mutableFloatStateOf(0f) }
     var bottomBarHeight by remember { mutableFloatStateOf(0f) }
     var showArchive by remember { mutableStateOf(false) }
+    var showTools by remember { mutableStateOf(false) }
+    var showPractice by remember { mutableStateOf(false) }
     var appearanceMenu by remember { mutableStateOf(false) }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onImportAudio(uri)
+    }
+    val songPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onImportSong(uri)
+    }
+    LaunchedEffect(state.viewportToken) {
+        val pitches = state.guideNotes.map { it.midi.toDouble() } + state.chartSamples.mapNotNull { it.midi }
+        val low = pitches.minOrNull() ?: return@LaunchedEffect
+        val high = pitches.maxOrNull() ?: return@LaunchedEffect
+        midiCenter = ((low + high) / 2).coerceIn(36.0, 96.0)
+        semitonesVisible = (high - low + 8).coerceIn(16.0, 36.0)
+    }
+    LaunchedEffect(state.elapsed, state.recording, state.followLive) {
+        val midi = state.chartSamples.lastOrNull()?.midi
+        if (state.followLive && state.recording && midi != null) {
+            val margin = semitonesVisible * 0.28
+            val top = midiCenter + semitonesVisible / 2
+            val bottom = midiCenter - semitonesVisible / 2
+            if (midi > top - margin || midi < bottom + margin) {
+                midiCenter = midi.coerceIn(36.0, 96.0)
+            }
+        }
+    }
     val density = LocalDensity.current
     val safeTop = WindowInsets.safeDrawing.getTop(density).toFloat()
     val safeBottom = WindowInsets.safeDrawing.getBottom(density).toFloat()
@@ -143,7 +225,7 @@ private fun PitchScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         PitchChart(
-            samples = state.samples,
+            samples = state.chartSamples,
             playhead = state.playhead,
             followLive = state.followLive && (state.recording || state.paused),
             elapsed = state.elapsed,
@@ -153,6 +235,12 @@ private fun PitchScreen(
             semitonesVisible = semitonesVisible,
             topInset = safeTop + topBarHeight + with(density) { 10.dp.toPx() },
             bottomInset = safeBottom + bottomBarHeight + with(density) { 10.dp.toPx() },
+            keyboardWidthDp = state.keyboardSize.widthDp,
+            lockVertical = state.lockVertical,
+            beatGridEnabled = state.beatGridEnabled,
+            metronomeBPM = state.metronomeBPM,
+            beatsPerBar = state.beatsPerBar,
+            guideNotes = state.guideNotes,
             onViewportChange = { origin, seconds, midi, semitones ->
                 onUserMoved()
                 timeOrigin = origin
@@ -212,6 +300,9 @@ private fun PitchScreen(
                             )
                         }
                     }
+                }
+                IconButton(onClick = { showTools = true }) {
+                    Icon(Icons.Filled.Tune, contentDescription = "功能")
                 }
                 IconButton(onClick = onDemo, enabled = !state.recording && !state.paused) {
                     Icon(Icons.Filled.GraphicEq, contentDescription = "示例")
@@ -314,6 +405,135 @@ private fun PitchScreen(
                 TextButton(onClick = { showArchive = false }) { Text("关闭") }
             },
         )
+    }
+
+    if (showTools) {
+        AlertDialog(
+            onDismissRequest = { showTools = false },
+            title = { Text("功能") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ToolSwitch("曲线滤波", state.curveFilterEnabled, onCurveFilter)
+                    ToolSwitch("锁定纵向滚动", state.lockVertical, onLockVertical)
+                    ToolSwitch("横轴节拍刻度", state.beatGridEnabled, onBeatGrid)
+                    Text("键盘尺寸")
+                    Row {
+                        KeyboardSize.entries.forEach { size ->
+                            TextButton(onClick = { onKeyboardSize(size) }) {
+                                Text(if (state.keyboardSize == size) "· ${size.title}" else size.title)
+                            }
+                        }
+                    }
+                    Text("速度 ${state.metronomeBPM.toInt()} BPM")
+                    Row {
+                        TextButton(onClick = { onBPM(state.metronomeBPM - 1) }) { Text("−") }
+                        TextButton(onClick = { onBPM(state.metronomeBPM + 1) }) { Text("+") }
+                    }
+                    Text("每小节 ${state.beatsPerBar}")
+                    Row {
+                        listOf(2, 3, 4).forEach { beats ->
+                            TextButton(onClick = { onBeatsPerBar(beats) }) { Text("$beats") }
+                        }
+                    }
+                    TextButton(onClick = onMetronome) {
+                        Text(if (state.metronomeRunning) "停止节拍器" else "开始节拍器")
+                    }
+                    TextButton(onClick = {
+                        showTools = false
+                        audioPicker.launch(arrayOf("audio/*"))
+                    }) { Text("导入音频并识别音高") }
+                    TextButton(onClick = onExportAudio) { Text("导出当前音频") }
+                    TextButton(onClick = {
+                        showTools = false
+                        showPractice = true
+                    }) { Text("练声模式") }
+                    TextButton(onClick = {
+                        showTools = false
+                        songPicker.launch(arrayOf("application/json"))
+                    }) { Text("导入练声曲") }
+                    TextButton(onClick = onExportSong) { Text("导出练声曲") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTools = false }) { Text("关闭") }
+            },
+        )
+    }
+
+    if (showPractice) {
+        AlertDialog(
+            onDismissRequest = { showPractice = false },
+            title = { Text("练声") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text("音型 ${state.practicePattern.title}")
+                    Row {
+                        PracticePattern.entries.forEach { pattern ->
+                            TextButton(onClick = {
+                                onPracticeChange(state.practiceStartMidi, pattern, state.practiceDirection, state.sequenceShift, state.practiceRepeats)
+                            }) { Text(pattern.title) }
+                        }
+                    }
+                    Text("方向 ${state.practiceDirection.title}")
+                    Row {
+                        PracticeDirection.entries.forEach { direction ->
+                            TextButton(onClick = {
+                                onPracticeChange(state.practiceStartMidi, state.practicePattern, direction, state.sequenceShift, state.practiceRepeats)
+                            }) { Text(direction.title) }
+                        }
+                    }
+                    Text("模进 ${state.sequenceShift.title}")
+                    Row {
+                        SequenceShift.entries.forEach { shift ->
+                            TextButton(onClick = {
+                                onPracticeChange(state.practiceStartMidi, state.practicePattern, state.practiceDirection, shift, state.practiceRepeats)
+                            }) { Text(shift.title) }
+                        }
+                    }
+                    Text("起始音 ${PitchMath.noteName(state.practiceStartMidi.toDouble())}")
+                    Row {
+                        TextButton(onClick = {
+                            onPracticeChange((state.practiceStartMidi - 1).coerceAtLeast(48), state.practicePattern, state.practiceDirection, state.sequenceShift, state.practiceRepeats)
+                        }) { Text("−") }
+                        TextButton(onClick = {
+                            onPracticeChange((state.practiceStartMidi + 1).coerceAtMost(72), state.practicePattern, state.practiceDirection, state.sequenceShift, state.practiceRepeats)
+                        }) { Text("+") }
+                    }
+                    Text("模进次数 ${state.practiceRepeats}")
+                    Row {
+                        TextButton(onClick = {
+                            onPracticeChange(state.practiceStartMidi, state.practicePattern, state.practiceDirection, state.sequenceShift, (state.practiceRepeats - 1).coerceAtLeast(1))
+                        }) { Text("−") }
+                        TextButton(onClick = {
+                            onPracticeChange(state.practiceStartMidi, state.practicePattern, state.practiceDirection, state.sequenceShift, (state.practiceRepeats + 1).coerceAtMost(8))
+                        }) { Text("+") }
+                    }
+                    TextButton(onClick = {
+                        onShowGuide()
+                        showPractice = false
+                    }) { Text("显示参考") }
+                    TextButton(onClick = {
+                        onPlayGuide()
+                        showPractice = false
+                    }) { Text("播放参考") }
+                    TextButton(onClick = {
+                        onPracticeSing()
+                        showPractice = false
+                    }) { Text("开始跟唱") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPractice = false }) { Text("关闭") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ToolSwitch(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChecked)
     }
 }
 

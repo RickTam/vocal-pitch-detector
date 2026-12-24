@@ -40,6 +40,12 @@ fun PitchChart(
     semitonesVisible: Double,
     topInset: Float,
     bottomInset: Float,
+    keyboardWidthDp: Int = 54,
+    lockVertical: Boolean = false,
+    beatGridEnabled: Boolean = false,
+    metronomeBPM: Double = 80.0,
+    beatsPerBar: Int = 4,
+    guideNotes: List<GuideNote> = emptyList(),
     onViewportChange: (timeOrigin: Double, secondsVisible: Double, midiCenter: Double, semitonesVisible: Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -53,20 +59,20 @@ fun PitchChart(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .pointerInput(timeOrigin, secondsVisible, midiCenter, semitonesVisible, topInset, bottomInset) {
+            .pointerInput(timeOrigin, secondsVisible, midiCenter, semitonesVisible, topInset, bottomInset, keyboardWidthDp, lockVertical) {
                 detectTransformGestures { _, pan, zoom, _ ->
-                    val plotWidth = max(1f, size.width - 60.dp.toPx() - 8.dp.toPx())
+                    val plotWidth = max(1f, size.width - (keyboardWidthDp + 6).dp.toPx() - 8.dp.toPx())
                     val plotHeight = max(1f, size.height - topInset - bottomInset)
                     val nextOrigin = (timeOrigin - pan.x / plotWidth * secondsVisible).coerceAtLeast(0.0)
-                    val nextMidi = (midiCenter + pan.y / plotHeight * semitonesVisible).coerceIn(36.0, 96.0)
+                    val nextMidi = if (lockVertical) midiCenter else (midiCenter + pan.y / plotHeight * semitonesVisible).coerceIn(36.0, 96.0)
                     val nextSeconds = (secondsVisible / zoom).coerceIn(2.0, 24.0)
-                    val nextSemitones = (semitonesVisible / zoom).coerceIn(8.0, 48.0)
+                    val nextSemitones = if (lockVertical) semitonesVisible else (semitonesVisible / zoom).coerceIn(8.0, 48.0)
                     onViewportChange(nextOrigin, nextSeconds, nextMidi, nextSemitones)
                 }
             },
     ) {
-        val keyboardWidth = 54.dp.toPx()
-        val plotLeft = 60.dp.toPx()
+        val keyboardWidth = keyboardWidthDp.dp.toPx()
+        val plotLeft = (keyboardWidthDp + 6).dp.toPx()
         val plotTop = topInset
         val plotWidth = size.width - plotLeft - 8.dp.toPx()
         val plotHeight = max(1f, size.height - topInset - bottomInset)
@@ -162,24 +168,61 @@ fun PitchChart(
             )
         }
 
-        val firstSecond = floor(origin).toInt()
-        val lastSecond = ceil(origin + secondsVisible).toInt()
-        for (second in firstSecond..lastSecond) {
-            if (second < 0) continue
-            val xx = x(second.toDouble())
-            drawLine(
-                color = gridColor.copy(alpha = 0.12f),
-                start = Offset(xx, plotTop),
-                end = Offset(xx, plotTop + plotHeight),
-                strokeWidth = 1f,
-            )
-            if (xx >= plotLeft + 16.dp.toPx() && xx <= plotLeft + plotWidth - 8.dp.toPx()) {
-                val label = textMeasurer.measure("${second}s", labelStyle)
-                drawText(
-                    label,
-                    topLeft = Offset(xx - label.size.width / 2f, plotTop + plotHeight - label.size.height - 4.dp.toPx()),
+        if (beatGridEnabled) {
+            val beat = 60.0 / metronomeBPM.coerceAtLeast(40.0)
+            val firstBeat = floor(origin / beat).toInt()
+            val lastBeat = ceil((origin + secondsVisible) / beat).toInt()
+            for (index in firstBeat..lastBeat) {
+                if (index < 0) continue
+                val xx = x(index * beat)
+                val accent = index % beatsPerBar.coerceAtLeast(1) == 0
+                drawLine(
+                    color = gridColor.copy(alpha = if (accent) 0.22f else 0.1f),
+                    start = Offset(xx, plotTop),
+                    end = Offset(xx, plotTop + plotHeight),
+                    strokeWidth = if (accent) 1.6f else 1f,
                 )
+                if (xx >= plotLeft + 16.dp.toPx() && xx <= plotLeft + plotWidth - 8.dp.toPx()) {
+                    val text = "${index % beatsPerBar.coerceAtLeast(1) + 1}"
+                    val label = textMeasurer.measure(text, labelStyle)
+                    drawText(
+                        label,
+                        topLeft = Offset(xx - label.size.width / 2f, plotTop + plotHeight - label.size.height - 4.dp.toPx()),
+                    )
+                }
             }
+        } else {
+            val firstSecond = floor(origin).toInt()
+            val lastSecond = ceil(origin + secondsVisible).toInt()
+            for (second in firstSecond..lastSecond) {
+                if (second < 0) continue
+                val xx = x(second.toDouble())
+                drawLine(
+                    color = gridColor.copy(alpha = 0.12f),
+                    start = Offset(xx, plotTop),
+                    end = Offset(xx, plotTop + plotHeight),
+                    strokeWidth = 1f,
+                )
+                if (xx >= plotLeft + 16.dp.toPx() && xx <= plotLeft + plotWidth - 8.dp.toPx()) {
+                    val label = textMeasurer.measure("${second}s", labelStyle)
+                    drawText(
+                        label,
+                        topLeft = Offset(xx - label.size.width / 2f, plotTop + plotHeight - label.size.height - 4.dp.toPx()),
+                    )
+                }
+            }
+        }
+
+        guideNotes.forEach { note ->
+            val left = x(note.start)
+            val right = x(note.start + note.duration)
+            val yy = y(note.midi.toDouble())
+            drawRoundRect(
+                color = curveColor.copy(alpha = 0.22f),
+                topLeft = Offset(left, yy - 3.5.dp.toPx()),
+                size = Size(max(2f, right - left), 7.dp.toPx()),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+            )
         }
 
         val path = Path()
@@ -200,7 +243,9 @@ fun PitchChart(
                 previousTime = sample.time
             }
         }
-        drawPath(path, curveColor, style = Stroke(width = 6f, cap = StrokeCap.Round))
+        clipRect(left = plotLeft, top = plotTop, right = plotLeft + plotWidth, bottom = plotTop + plotHeight) {
+            drawPath(path, curveColor, style = Stroke(width = 6f, cap = StrokeCap.Round))
+        }
 
         playhead?.let { head ->
             val xx = x(head)

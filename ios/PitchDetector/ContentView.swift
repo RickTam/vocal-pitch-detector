@@ -1,5 +1,16 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
+
+private struct ShareSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
 
 struct ContentView: View {
     @StateObject private var engine = PitchEngine()
@@ -8,6 +19,11 @@ struct ContentView: View {
     @State private var timeOrigin = 0.0
     @State private var secondsVisible = 8.0
     @State private var showArchive = false
+    @State private var showTools = false
+    @State private var showPractice = false
+    @State private var importAudio = false
+    @State private var importSong = false
+    @State private var exportURL: URL?
 
     private var appearance: AppearancePreference {
         AppearancePreference(rawValue: appearanceRaw) ?? .system
@@ -25,7 +41,7 @@ struct ContentView: View {
         NavigationStack {
             GeometryReader { proxy in
                 PitchChartView(
-                    samples: engine.samples,
+                    samples: engine.chartSamples,
                     playhead: engine.isPlaying ? engine.playhead : nil,
                     followLive: engine.followLive && engine.isSessionActive,
                     elapsed: engine.elapsed,
@@ -36,6 +52,12 @@ struct ContentView: View {
                     midiCenter: $engine.midiCenter,
                     semitonesVisible: $engine.semitonesVisible,
                     scheme: resolvedScheme,
+                    keyboardWidth: engine.keyboardSize.width,
+                    lockVertical: engine.lockVertical,
+                    beatGridEnabled: engine.beatGridEnabled,
+                    metronomeBPM: engine.metronomeBPM,
+                    beatsPerBar: engine.beatsPerBar,
+                    guideNotes: engine.guideNotes,
                     onUserMoved: { engine.followLive = false }
                 )
                 .ignoresSafeArea()
@@ -64,6 +86,14 @@ struct ContentView: View {
                     .accessibilityElement(children: .combine)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showTools = true
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                    }
+                    .accessibilityLabel("功能")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     appearanceMenu
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -87,6 +117,30 @@ struct ContentView: View {
         .sheet(isPresented: $showArchive) {
             archiveSheet
         }
+        .sheet(isPresented: $showTools) {
+            toolsSheet
+        }
+        .sheet(isPresented: $showPractice) {
+            practiceSheet
+        }
+        .fileImporter(isPresented: $importAudio, allowedContentTypes: [.audio]) { result in
+            if case .success(let url) = result {
+                engine.importAudio(from: url)
+            }
+        }
+        .fileImporter(isPresented: $importSong, allowedContentTypes: [.json]) { result in
+            if case .success(let url) = result {
+                engine.importPracticeSong(from: url)
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { exportURL != nil },
+            set: { if !$0 { exportURL = nil } }
+        )) {
+            if let exportURL {
+                ShareSheet(url: exportURL)
+            }
+        }
     }
 
     private var principalTitle: String {
@@ -102,6 +156,7 @@ struct ContentView: View {
         if engine.currentHz > 0 {
             return String(format: "%.0f Hz   %+.0f 音分", engine.currentHz, engine.currentCents)
         }
+        if engine.metronomeRunning { return "节拍器 \(Int(engine.metronomeBPM)) BPM" }
         if !engine.samples.isEmpty { return engine.rangeText }
         return "等待声音"
     }
@@ -232,6 +287,137 @@ struct ContentView: View {
                     Button("关闭") { showArchive = false }
                 }
             }
+        }
+    }
+
+    private var toolsSheet: some View {
+        NavigationStack {
+            Form {
+                Section("曲线") {
+                    Toggle("曲线滤波", isOn: Binding(
+                        get: { engine.curveFilterEnabled },
+                        set: { engine.setCurveFilter($0) }
+                    ))
+                    Toggle("锁定纵向滚动", isOn: Binding(
+                        get: { engine.lockVertical },
+                        set: { engine.setLockVertical($0) }
+                    ))
+                    Picker("键盘尺寸", selection: Binding(
+                        get: { engine.keyboardSize },
+                        set: { engine.setKeyboardSize($0) }
+                    )) {
+                        ForEach(KeyboardSize.allCases) { size in
+                            Text(size.title).tag(size)
+                        }
+                    }
+                }
+                Section("节拍") {
+                    Toggle("横轴节拍刻度", isOn: Binding(
+                        get: { engine.beatGridEnabled },
+                        set: { engine.setBeatGrid($0) }
+                    ))
+                    Stepper("速度 \(Int(engine.metronomeBPM)) BPM", value: Binding(
+                        get: { engine.metronomeBPM },
+                        set: { engine.setMetronomeBPM($0) }
+                    ), in: 40...208, step: 1)
+                    Picker("每小节", selection: Binding(
+                        get: { engine.beatsPerBar },
+                        set: { engine.setBeatsPerBar($0) }
+                    )) {
+                        Text("2").tag(2)
+                        Text("3").tag(3)
+                        Text("4").tag(4)
+                    }
+                    Button(engine.metronomeRunning ? "停止节拍器" : "开始节拍器") {
+                        engine.toggleMetronome()
+                    }
+                }
+                Section("音频") {
+                    Button("导入音频并识别音高") {
+                        showTools = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            importAudio = true
+                        }
+                    }
+                    Button("导出当前音频") {
+                        presentExport(engine.audioFileURL)
+                    }
+                    .disabled(engine.audioFileURL == nil)
+                }
+                Section("练声") {
+                    Button("练声模式") {
+                        showTools = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            showPractice = true
+                        }
+                    }
+                    Button("导入练声曲") {
+                        showTools = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            importSong = true
+                        }
+                    }
+                    Button("导出练声曲") {
+                        presentExport(engine.exportPracticeSong())
+                    }
+                }
+            }
+            .navigationTitle("功能")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { showTools = false }
+                }
+            }
+        }
+    }
+
+    private var practiceSheet: some View {
+        NavigationStack {
+            Form {
+                Picker("音型", selection: $engine.practicePattern) {
+                    ForEach(PracticePattern.allCases) { pattern in
+                        Text(pattern.title).tag(pattern)
+                    }
+                }
+                Picker("方向", selection: $engine.practiceDirection) {
+                    ForEach(PracticeDirection.allCases) { direction in
+                        Text(direction.title).tag(direction)
+                    }
+                }
+                Picker("模进", selection: $engine.sequenceShift) {
+                    ForEach(SequenceShift.allCases) { shift in
+                        Text(shift.title).tag(shift)
+                    }
+                }
+                Stepper("起始音 \(PitchMath.noteName(midi: Double(engine.practiceStartMidi)))", value: $engine.practiceStartMidi, in: 48...72)
+                Stepper("模进次数 \(engine.practiceRepeats)", value: $engine.practiceRepeats, in: 1...8)
+                Button("显示参考") {
+                    engine.rebuildPracticeGuide()
+                    showPractice = false
+                }
+                Button("播放参考") {
+                    engine.playPracticeGuide()
+                    showPractice = false
+                }
+                Button("开始跟唱") {
+                    engine.startPracticeSinging()
+                    showPractice = false
+                }
+            }
+            .navigationTitle("练声")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { showPractice = false }
+                }
+            }
+        }
+    }
+
+    private func presentExport(_ url: URL?) {
+        guard let url else { return }
+        showTools = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            exportURL = url
         }
     }
 
