@@ -92,7 +92,7 @@ fun PitchChart(
                 end = Offset(size.width, yy),
                 strokeWidth = if (isC) 1.4f else 0.7f,
             )
-            val labelVisible = yy >= plotTop - 2f && yy <= plotTop + plotHeight + 2f
+            val labelVisible = yy >= plotTop + 8f && yy <= plotTop + plotHeight - 8f
             if (labelVisible && (isC || semitonesVisible <= 28)) {
                 val label = textMeasurer.measure(PitchMath.noteName(midi.toDouble()), labelStyle)
                 drawText(label, topLeft = Offset(8.dp.toPx(), yy - label.size.height / 2f))
@@ -106,15 +106,17 @@ fun PitchChart(
             val xx = x(second.toDouble())
             drawLine(
                 color = gridColor.copy(alpha = 0.12f),
-                start = Offset(xx, 0f),
-                end = Offset(xx, size.height),
+                start = Offset(xx, plotTop),
+                end = Offset(xx, plotTop + plotHeight),
                 strokeWidth = 1f,
             )
-            val label = textMeasurer.measure("${second}s", labelStyle)
-            drawText(
-                label,
-                topLeft = Offset(xx - label.size.width / 2f, plotTop + plotHeight - label.size.height - 4.dp.toPx()),
-            )
+            if (xx >= plotLeft + 16.dp.toPx() && xx <= plotLeft + plotWidth - 8.dp.toPx()) {
+                val label = textMeasurer.measure("${second}s", labelStyle)
+                drawText(
+                    label,
+                    topLeft = Offset(xx - label.size.width / 2f, plotTop + plotHeight - label.size.height - 4.dp.toPx()),
+                )
+            }
         }
 
         val path = Path()
@@ -144,7 +146,9 @@ fun PitchChart(
             } else {
                 MonitorPalette.lightRecord
             }
-            drawLine(playheadColor.copy(alpha = 0.9f), Offset(xx, 0f), Offset(xx, size.height), 2.4f)
+            if (xx >= plotLeft && xx <= plotLeft + plotWidth) {
+                drawLine(playheadColor.copy(alpha = 0.9f), Offset(xx, plotTop), Offset(xx, plotTop + plotHeight), 2.4f)
+            }
         }
     }
 }

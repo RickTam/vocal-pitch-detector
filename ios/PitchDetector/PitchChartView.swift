@@ -69,7 +69,7 @@ struct PitchChartView: View {
                 line.addLine(to: CGPoint(x: size.width, y: yy))
                 let isC = ((midi % 12) + 12) % 12 == 0
                 context.stroke(line, with: .color(MonitorPalette.ink(scheme).opacity(isC ? 0.28 : 0.10)), lineWidth: isC ? 1 : 0.5)
-                let labelVisible = yy >= plot.minY - 2 && yy <= plot.maxY + 2
+                let labelVisible = yy >= plot.minY + 8 && yy <= plot.maxY - 8
                 if labelVisible && (isC || semitonesVisible <= 28) {
                     context.draw(
                         Text(PitchMath.noteName(midi: Double(midi))).font(.caption2).foregroundStyle(MonitorPalette.muted(scheme)),
@@ -85,13 +85,15 @@ struct PitchChartView: View {
             for second in firstSecond...lastSecond where second >= 0 {
                 let xx = x(for: Double(second))
                 var line = Path()
-                line.move(to: CGPoint(x: xx, y: 0))
-                line.addLine(to: CGPoint(x: xx, y: size.height))
+                line.move(to: CGPoint(x: xx, y: plot.minY))
+                line.addLine(to: CGPoint(x: xx, y: plot.maxY))
                 context.stroke(line, with: .color(MonitorPalette.ink(scheme).opacity(0.08)), lineWidth: 0.5)
-                context.draw(
-                    Text("\(second)s").font(.caption2).foregroundStyle(MonitorPalette.muted(scheme)),
-                    at: CGPoint(x: xx, y: plot.maxY - 10)
-                )
+                if xx >= plot.minX + 16 && xx <= plot.maxX - 8 {
+                    context.draw(
+                        Text("\(second)s").font(.caption2).foregroundStyle(MonitorPalette.muted(scheme)),
+                        at: CGPoint(x: xx, y: plot.maxY - 12)
+                    )
+                }
             }
         }
 
@@ -116,10 +118,12 @@ struct PitchChartView: View {
 
         if let playhead {
             let xx = x(for: playhead)
-            var line = Path()
-            line.move(to: CGPoint(x: xx, y: 0))
-            line.addLine(to: CGPoint(x: xx, y: size.height))
-            context.stroke(line, with: .color(MonitorPalette.playhead(scheme)), lineWidth: 1.2)
+            if xx >= plot.minX && xx <= plot.maxX {
+                var line = Path()
+                line.move(to: CGPoint(x: xx, y: plot.minY))
+                line.addLine(to: CGPoint(x: xx, y: plot.maxY))
+                context.stroke(line, with: .color(MonitorPalette.playhead(scheme)), lineWidth: 1.2)
+            }
         }
     }
 

@@ -8,8 +8,6 @@ struct ContentView: View {
     @State private var timeOrigin = 0.0
     @State private var secondsVisible = 8.0
     @State private var showArchive = false
-    @State private var topBarHeight = 0.0
-    @State private var bottomBarHeight = 0.0
 
     private var appearance: AppearancePreference {
         AppearancePreference(rawValue: appearanceRaw) ?? .system
@@ -24,15 +22,15 @@ struct ContentView: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack {
+        NavigationStack {
+            GeometryReader { proxy in
                 PitchChartView(
                     samples: engine.samples,
-                    playhead: engine.playhead,
+                    playhead: engine.isPlaying ? engine.playhead : nil,
                     followLive: engine.followLive && engine.isSessionActive,
                     elapsed: engine.elapsed,
-                    topInset: proxy.safeAreaInsets.top + topBarHeight + 6,
-                    bottomInset: proxy.safeAreaInsets.bottom + bottomBarHeight + 6,
+                    topInset: proxy.safeAreaInsets.top + 8,
+                    bottomInset: proxy.safeAreaInsets.bottom + 8,
                     timeOrigin: $timeOrigin,
                     secondsVisible: $secondsVisible,
                     midiCenter: $engine.midiCenter,
@@ -41,21 +39,46 @@ struct ContentView: View {
                     onUserMoved: { engine.followLive = false }
                 )
                 .ignoresSafeArea()
-
-                VStack(spacing: 0) {
-                    topOverlay
-                        .padding(.horizontal, 16)
-                        .padding(.top, 4)
-                        .background(heightReader { topBarHeight = $0 })
-                    Spacer(minLength: 0)
-                    bottomOverlay
-                        .padding(.horizontal, 18)
-                        .padding(.bottom, 6)
-                        .background(heightReader { bottomBarHeight = $0 })
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarVisibility(.visible, for: .navigationBar, .bottomBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showArchive = true
+                    } label: {
+                        Image(systemName: "tray.full")
+                    }
+                    .accessibilityLabel("存档")
                 }
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(principalTitle)
+                            .font(.system(size: 20, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                        Text(principalDetail)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    appearanceMenu
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        engine.playDemoPhrase()
+                    } label: {
+                        Image(systemName: "waveform")
+                    }
+                    .disabled(engine.isSessionActive)
+                    .accessibilityLabel("示例")
+                }
+                bottomToolbar
             }
         }
-        .tint(MonitorPalette.curve(resolvedScheme))
+        .tint(MonitorPalette.ink(resolvedScheme))
         .environment(\.colorScheme, resolvedScheme)
         .onAppear { applyWindowStyle() }
         .onChange(of: appearanceRaw) { _, _ in
@@ -66,93 +89,88 @@ struct ContentView: View {
         }
     }
 
-    private var topOverlay: some View {
-        HStack(alignment: .center, spacing: 8) {
-            iconButton("存档", systemImage: "tray.full") { showArchive = true }
-            Text(engine.currentNote)
-                .font(.system(size: 28, weight: .semibold, design: .rounded))
-                .foregroundStyle(MonitorPalette.ink(resolvedScheme))
-                .monospacedDigit()
-            Text(topDetail)
-                .font(.caption)
-                .foregroundStyle(MonitorPalette.muted(resolvedScheme))
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Text(engine.rangeText)
-                .font(.caption2)
-                .foregroundStyle(MonitorPalette.muted(resolvedScheme))
-            appearanceMenu
-            iconButton("示例", systemImage: "waveform") { engine.playDemoPhrase() }
-                .disabled(engine.isSessionActive)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .monitorGlass(in: Capsule())
-    }
-
-    private var topDetail: String {
-        if engine.currentHz > 0 {
-            return String(format: "%.0f Hz  %+.0f", engine.currentHz, engine.currentCents)
-        }
+    private var principalTitle: String {
+        if engine.currentHz > 0 { return engine.currentNote }
         if engine.isRecording { return "录音中" }
         if engine.isPaused { return "已暂停" }
         if engine.isPlaying { return "回放中" }
         if !engine.samples.isEmpty { return "可回看" }
+        return "音调仪"
+    }
+
+    private var principalDetail: String {
+        if engine.currentHz > 0 {
+            return String(format: "%.0f Hz   %+.0f 音分", engine.currentHz, engine.currentCents)
+        }
+        if !engine.samples.isEmpty { return engine.rangeText }
         return "等待声音"
     }
 
-    private var bottomOverlay: some View {
-        HStack(alignment: .center, spacing: 0) {
-            dockButton("新建", systemImage: "plus", enabled: !engine.isSessionActive) {
+    @ToolbarContentBuilder
+    private var bottomToolbar: some ToolbarContent {
+        ToolbarItem(placement: .bottomBar) {
+            Button {
                 engine.newTake()
+            } label: {
+                Image(systemName: "plus")
             }
-            dockButton(
-                engine.isPlaying ? "暂停回放" : "播放",
-                systemImage: engine.isPlaying ? "pause.fill" : "play.fill",
-                enabled: !engine.isSessionActive
-            ) {
+            .disabled(engine.isSessionActive)
+            .accessibilityLabel("新建")
+        }
+        ToolbarItem(placement: .bottomBar) {
+            Button {
                 engine.togglePlayback()
+            } label: {
+                Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
             }
-            recordButton
-            dockButton("结束", systemImage: "stop.fill", enabled: engine.isSessionActive) {
-                engine.endSession()
+            .disabled(engine.isSessionActive)
+            .accessibilityLabel(engine.isPlaying ? "暂停回放" : "播放")
+        }
+        if #available(iOS 26.0, *) {
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+        }
+        if #available(iOS 26.0, *) {
+            ToolbarItem(placement: .bottomBar) {
+                recordButton
             }
-            dockButton(
-                "保存",
-                systemImage: "square.and.arrow.down",
-                enabled: !engine.isSessionActive && !engine.samples.isEmpty
-            ) {
-                engine.saveCurrentTake()
+            .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .bottomBar) {
+                recordButton
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .monitorGlass(in: Capsule())
+        if #available(iOS 26.0, *) {
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+        }
+        ToolbarItem(placement: .bottomBar) {
+            Button {
+                engine.endSession()
+            } label: {
+                Image(systemName: "stop.fill")
+            }
+            .disabled(!engine.isSessionActive)
+            .accessibilityLabel("结束")
+        }
+        ToolbarItem(placement: .bottomBar) {
+            Button {
+                engine.saveCurrentTake()
+            } label: {
+                Image(systemName: "square.and.arrow.down")
+            }
+            .disabled(engine.isSessionActive || engine.samples.isEmpty)
+            .accessibilityLabel("保存")
+        }
     }
 
     private var recordButton: some View {
-        Group {
-            if #available(iOS 26.0, *) {
-                Button(action: engine.toggleRecordPause) {
-                    Image(systemName: recordSymbol)
-                        .font(.system(size: 20, weight: .semibold))
-                        .frame(width: 52, height: 52)
-                }
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.circle)
-                .tint(recordColor)
-            } else {
-                Button(action: engine.toggleRecordPause) {
-                    Image(systemName: recordSymbol)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 52, height: 52)
-                        .background(recordColor, in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
+        Button(action: engine.toggleRecordPause) {
+            Image(systemName: recordSymbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 46, height: 46)
+                .background(recordColor, in: Circle())
         }
-        .frame(maxWidth: .infinity)
+        .buttonStyle(.plain)
         .accessibilityLabel(recordTitle)
     }
 
@@ -168,29 +186,6 @@ struct ContentView: View {
 
     private var recordColor: Color {
         engine.isRecording ? MonitorPalette.pause(resolvedScheme) : MonitorPalette.record(resolvedScheme)
-    }
-
-    private func dockButton(_ title: String, systemImage: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 18, weight: .regular))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(enabled ? MonitorPalette.ink(resolvedScheme).opacity(0.78) : MonitorPalette.muted(resolvedScheme).opacity(0.35))
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(title)
-    }
-
-    private func iconButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(MonitorPalette.ink(resolvedScheme))
-                .frame(width: 32, height: 32)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
     }
 
     private var appearanceMenu: some View {
@@ -212,9 +207,6 @@ struct ContentView: View {
             }
         } label: {
             Image(systemName: appearance == .dark ? "moon.fill" : "circle.lefthalf.filled")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(MonitorPalette.ink(resolvedScheme))
-                .frame(width: 32, height: 32)
         }
         .accessibilityLabel("外观")
     }
@@ -256,27 +248,6 @@ struct ContentView: View {
                 window.rootViewController?.overrideUserInterfaceStyle = style
                 window.rootViewController?.setNeedsStatusBarAppearanceUpdate()
             }
-        }
-    }
-
-    private func heightReader(_ update: @escaping (Double) -> Void) -> some View {
-        GeometryReader { proxy in
-            Color.clear
-                .onAppear { update(proxy.size.height) }
-                .onChange(of: proxy.size.height) { _, height in
-                    update(height)
-                }
-        }
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func monitorGlass(in shape: some Shape) -> some View {
-        if #available(iOS 26.0, *) {
-            glassEffect(.regular, in: shape)
-        } else {
-            self
         }
     }
 }
