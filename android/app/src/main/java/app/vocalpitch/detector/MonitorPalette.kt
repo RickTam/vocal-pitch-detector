@@ -22,17 +22,17 @@ object MonitorPalette {
     val darkChrome = Color(0xCC1C1F26)
 
     val lightKeyBed = Color(0xFFDFE4E8)
-    val lightWhiteKeyBack = Color(0xFFF1F3F5)
-    val lightWhiteKeyFront = Color(0xFFFFFFFF)
-    val lightWhiteKeySeam = Color(0xFFBEC6CE)
-    val lightBlackKeyTop = Color(0xFF464D58)
-    val lightBlackKeyBottom = Color(0xFF1A1E24)
+    val lightWhiteKeyBack = Color(0xFFF4F5F6)
+    val lightWhiteKeyFront = Color(0xFFFCFCFD)
+    val lightWhiteKeySeam = Color(0xFFCCD2D8)
+    val lightBlackKeyTop = Color(0xFF3A3F47)
+    val lightBlackKeyBottom = Color(0xFF25292F)
     val darkKeyBed = Color(0xFF12141A)
-    val darkWhiteKeyBack = Color(0xFFBEC3CA)
-    val darkWhiteKeyFront = Color(0xFFE2E5E9)
-    val darkWhiteKeySeam = Color(0xFF6B727C)
-    val darkBlackKeyTop = Color(0xFF414750)
-    val darkBlackKeyBottom = Color(0xFF16191E)
+    val darkWhiteKeyBack = Color(0xFFB0B5BC)
+    val darkWhiteKeyFront = Color(0xFFC2C6CD)
+    val darkWhiteKeySeam = Color(0xFF747A84)
+    val darkBlackKeyTop = Color(0xFF32363D)
+    val darkBlackKeyBottom = Color(0xFF1E2126)
 
     val lightScheme = lightColorScheme(
         primary = lightCurve,

@@ -237,9 +237,9 @@ struct PitchChartView: View {
     ) {
         let yy = pitchY(Double(midi))
         if yy < plot.minY - rowHeight / 2 || yy > plot.maxY + rowHeight / 2 { return }
-        let gap = min(0.35, rowHeight * 0.025)
+        let gap = min(0.55, rowHeight * 0.035)
         let key = CGRect(x: 0, y: yy - rowHeight / 2 + gap, width: scaledKeyboardWidth - 0.5, height: max(1, rowHeight - gap * 2))
-        let radius = detailed ? min(2.4, key.height * 0.18) : 0
+        let radius = detailed ? min(1.2, key.height * 0.1) : 0
         let path = keyPath(key, radius: radius)
         context.fill(
             path,
@@ -251,13 +251,9 @@ struct PitchChartView: View {
         )
         if detailed {
             var lip = Path()
-            lip.move(to: CGPoint(x: key.minX, y: key.maxY - 0.6))
-            lip.addLine(to: CGPoint(x: key.maxX - radius, y: key.maxY - 0.6))
-            context.stroke(lip, with: .color(MonitorPalette.whiteKeySeam(scheme).opacity(0.9)), lineWidth: 0.7)
-            var shine = Path()
-            shine.move(to: CGPoint(x: key.minX, y: key.minY + 0.5))
-            shine.addLine(to: CGPoint(x: key.maxX - radius, y: key.minY + 0.5))
-            context.stroke(shine, with: .color(Color.white.opacity(scheme == .dark ? 0.28 : 0.8)), lineWidth: 0.6)
+            lip.move(to: CGPoint(x: key.minX, y: key.maxY - 0.4))
+            lip.addLine(to: CGPoint(x: key.maxX - radius, y: key.maxY - 0.4))
+            context.stroke(lip, with: .color(MonitorPalette.whiteKeySeam(scheme).opacity(0.38)), lineWidth: 0.5)
         }
         if highlighted {
             let pressed = pressedMidi == midi
@@ -277,38 +273,27 @@ struct PitchChartView: View {
     ) {
         let yy = pitchY(Double(midi))
         if yy < plot.minY - rowHeight / 2 || yy > plot.maxY + rowHeight / 2 { return }
-        let gap = min(0.35, rowHeight * 0.025)
+        let gap = min(0.55, rowHeight * 0.035)
         let bed = CGRect(x: 0, y: yy - rowHeight / 2 + gap, width: scaledKeyboardWidth - 0.5, height: max(1, rowHeight - gap * 2))
-        let bedRadius = detailed ? min(2.4, bed.height * 0.18) : 0
+        let bedRadius = detailed ? min(1.2, bed.height * 0.1) : 0
         context.fill(
             keyPath(bed, radius: bedRadius),
-            with: .linearGradient(
-                Gradient(colors: [
-                    MonitorPalette.whiteKeyBack(scheme).opacity(0.92),
-                    MonitorPalette.whiteKeyFront(scheme).opacity(0.88)
-                ]),
-                startPoint: CGPoint(x: bed.minX, y: bed.midY),
-                endPoint: CGPoint(x: bed.maxX, y: bed.midY)
-            )
+            with: .color(MonitorPalette.whiteKeyFront(scheme))
         )
         if detailed {
             var seam = Path()
-            seam.move(to: CGPoint(x: bed.minX, y: bed.maxY - 0.6))
-            seam.addLine(to: CGPoint(x: bed.maxX - bedRadius, y: bed.maxY - 0.6))
-            context.stroke(seam, with: .color(MonitorPalette.whiteKeySeam(scheme).opacity(0.75)), lineWidth: 0.6)
+            seam.move(to: CGPoint(x: bed.minX, y: bed.maxY - 0.4))
+            seam.addLine(to: CGPoint(x: bed.maxX - bedRadius, y: bed.maxY - 0.4))
+            context.stroke(seam, with: .color(MonitorPalette.whiteKeySeam(scheme).opacity(0.28)), lineWidth: 0.5)
         }
-        let inset = min(1.6, rowHeight * 0.14)
+        let inset = min(1.1, rowHeight * 0.1)
         let key = CGRect(
             x: 0,
             y: yy - rowHeight / 2 + inset,
-            width: scaledKeyboardWidth * 0.64,
+            width: scaledKeyboardWidth * 0.62,
             height: max(1, rowHeight - inset * 2)
         )
-        let radius = detailed ? min(2.2, key.height * 0.22) : 0
-        if detailed {
-            let shadow = key.offsetBy(dx: 0.8, dy: 1.1)
-            context.fill(keyPath(shadow, radius: radius), with: .color(Color.black.opacity(scheme == .dark ? 0.45 : 0.22)))
-        }
+        let radius = detailed ? min(1.1, key.height * 0.12) : 0
         let path = keyPath(key, radius: radius)
         context.fill(
             path,
@@ -318,12 +303,6 @@ struct PitchChartView: View {
                 endPoint: CGPoint(x: key.midX, y: key.maxY)
             )
         )
-        if detailed {
-            var shine = Path()
-            shine.move(to: CGPoint(x: key.minX + 1, y: key.minY + 0.7))
-            shine.addLine(to: CGPoint(x: key.maxX - radius - 1, y: key.minY + 0.7))
-            context.stroke(shine, with: .color(MonitorPalette.blackKeyHighlight(scheme)), lineWidth: 0.7)
-        }
         if highlighted {
             context.fill(path, with: .color(MonitorPalette.curve(scheme).opacity(pressedMidi == midi ? 0.7 : 0.46)))
         }

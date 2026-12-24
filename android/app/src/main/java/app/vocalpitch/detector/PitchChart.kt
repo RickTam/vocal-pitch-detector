@@ -357,12 +357,12 @@ private fun DrawScope.drawWhiteKey(
     curveColor: Color,
 ) {
     if (yy < plotTop - rowHeight / 2 || yy > plotTop + plotHeight + rowHeight / 2) return
-    val gap = minOf(0.35f, rowHeight * 0.025f)
+    val gap = minOf(0.55f, rowHeight * 0.035f)
     val left = 0f
     val top = yy - rowHeight / 2 + gap
     val right = keyboardWidth - 0.5f
     val bottom = top + max(1f, rowHeight - gap * 2)
-    val radius = if (detailed) minOf(2.4f, (bottom - top) * 0.18f) else 0f
+    val radius = if (detailed) minOf(1.2f, (bottom - top) * 0.1f) else 0f
     val path = keyPath(left, top, right, bottom, radius)
     drawPath(
         path,
@@ -377,13 +377,7 @@ private fun DrawScope.drawWhiteKey(
     )
     if (detailed) {
         val seam = if (dark) MonitorPalette.darkWhiteKeySeam else MonitorPalette.lightWhiteKeySeam
-        drawLine(seam.copy(alpha = 0.9f), Offset(left, bottom - 0.6f), Offset(right - radius, bottom - 0.6f), 0.7f)
-        drawLine(
-            Color.White.copy(alpha = if (dark) 0.28f else 0.8f),
-            Offset(left, top + 0.5f),
-            Offset(right - radius, top + 0.5f),
-            0.6f,
-        )
+        drawLine(seam.copy(alpha = 0.38f), Offset(left, bottom - 0.4f), Offset(right - radius, bottom - 0.4f), 0.5f)
     }
     if (highlighted) {
         drawPath(path, curveColor.copy(alpha = if (pressed) 0.62f else 0.38f))
@@ -404,38 +398,25 @@ private fun DrawScope.drawBlackKey(
     curveColor: Color,
 ) {
     if (yy < plotTop - rowHeight / 2 || yy > plotTop + plotHeight + rowHeight / 2) return
-    val gap = minOf(0.35f, rowHeight * 0.025f)
+    val gap = minOf(0.55f, rowHeight * 0.035f)
     val bedTop = yy - rowHeight / 2 + gap
     val bedBottom = bedTop + max(1f, rowHeight - gap * 2)
     val bedRight = keyboardWidth - 0.5f
-    val bedRadius = if (detailed) minOf(2.4f, (bedBottom - bedTop) * 0.18f) else 0f
+    val bedRadius = if (detailed) minOf(1.2f, (bedBottom - bedTop) * 0.1f) else 0f
     drawPath(
         keyPath(0f, bedTop, bedRight, bedBottom, bedRadius),
-        brush = Brush.linearGradient(
-            colors = listOf(
-                (if (dark) MonitorPalette.darkWhiteKeyBack else MonitorPalette.lightWhiteKeyBack).copy(alpha = 0.92f),
-                (if (dark) MonitorPalette.darkWhiteKeyFront else MonitorPalette.lightWhiteKeyFront).copy(alpha = 0.88f),
-            ),
-            start = Offset(0f, (bedTop + bedBottom) / 2f),
-            end = Offset(bedRight, (bedTop + bedBottom) / 2f),
-        ),
+        if (dark) MonitorPalette.darkWhiteKeyFront else MonitorPalette.lightWhiteKeyFront,
     )
     if (detailed) {
         val seam = if (dark) MonitorPalette.darkWhiteKeySeam else MonitorPalette.lightWhiteKeySeam
-        drawLine(seam.copy(alpha = 0.75f), Offset(0f, bedBottom - 0.6f), Offset(bedRight - bedRadius, bedBottom - 0.6f), 0.6f)
+        drawLine(seam.copy(alpha = 0.28f), Offset(0f, bedBottom - 0.4f), Offset(bedRight - bedRadius, bedBottom - 0.4f), 0.5f)
     }
-    val inset = minOf(1.6f, rowHeight * 0.14f)
+    val inset = minOf(1.1f, rowHeight * 0.1f)
     val left = 0f
     val top = yy - rowHeight / 2 + inset
-    val right = keyboardWidth * 0.64f
+    val right = keyboardWidth * 0.62f
     val bottom = top + max(1f, rowHeight - inset * 2)
-    val radius = if (detailed) minOf(2.2f, (bottom - top) * 0.22f) else 0f
-    if (detailed) {
-        drawPath(
-            keyPath(left + 0.8f, top + 1.1f, right + 0.8f, bottom + 1.1f, radius),
-            Color.Black.copy(alpha = if (dark) 0.45f else 0.22f),
-        )
-    }
+    val radius = if (detailed) minOf(1.1f, (bottom - top) * 0.12f) else 0f
     val path = keyPath(left, top, right, bottom, radius)
     drawPath(
         path,
@@ -448,14 +429,6 @@ private fun DrawScope.drawBlackKey(
             end = Offset((left + right) / 2f, bottom),
         ),
     )
-    if (detailed) {
-        drawLine(
-            Color.White.copy(alpha = if (dark) 0.22f else 0.28f),
-            Offset(left + 1f, top + 0.7f),
-            Offset(right - radius - 1f, top + 0.7f),
-            0.7f,
-        )
-    }
     if (highlighted) {
         drawPath(path, curveColor.copy(alpha = if (pressed) 0.7f else 0.46f))
     }

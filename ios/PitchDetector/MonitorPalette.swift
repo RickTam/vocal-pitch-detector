@@ -34,26 +34,22 @@ enum MonitorPalette {
     }
 
     static func whiteKeyBack(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.745, green: 0.765, blue: 0.792) : Color(red: 0.945, green: 0.953, blue: 0.961)
+        scheme == .dark ? Color(red: 0.690, green: 0.710, blue: 0.738) : Color(red: 0.955, green: 0.960, blue: 0.966)
     }
 
     static func whiteKeyFront(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.886, green: 0.898, blue: 0.914) : Color.white
+        scheme == .dark ? Color(red: 0.760, green: 0.778, blue: 0.804) : Color(red: 0.988, green: 0.990, blue: 0.992)
     }
 
     static func whiteKeySeam(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.420, green: 0.447, blue: 0.490) : Color(red: 0.745, green: 0.776, blue: 0.808)
+        scheme == .dark ? Color(red: 0.455, green: 0.478, blue: 0.514) : Color(red: 0.800, green: 0.824, blue: 0.848)
     }
 
     static func blackKeyTop(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.255, green: 0.278, blue: 0.318) : Color(red: 0.275, green: 0.302, blue: 0.345)
+        scheme == .dark ? Color(red: 0.196, green: 0.212, blue: 0.239) : Color(red: 0.227, green: 0.247, blue: 0.278)
     }
 
     static func blackKeyBottom(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.086, green: 0.094, blue: 0.114) : Color(red: 0.102, green: 0.118, blue: 0.141)
-    }
-
-    static func blackKeyHighlight(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.22) : Color.white.opacity(0.28)
+        scheme == .dark ? Color(red: 0.118, green: 0.129, blue: 0.149) : Color(red: 0.145, green: 0.161, blue: 0.184)
     }
 }
