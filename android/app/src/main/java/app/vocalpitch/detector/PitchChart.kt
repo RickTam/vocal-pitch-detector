@@ -393,10 +393,10 @@ private fun DrawScope.drawBlackKey(
     detailed: Boolean,
     curveColor: Color,
 ) {
-    val height = max(2f, rowHeight * 0.62f)
+    val height = max(2f, rowHeight * 1.06f)
     val left = 0f
     val top = yy - height / 2f
-    val right = keyboardWidth * 0.66f
+    val right = keyboardWidth * 0.74f
     val bottom = top + height
     if (bottom < 0f || top > canvasHeight) return
     val radius = if (detailed) minOf(1.1f, (bottom - top) * 0.16f) else 0f
@@ -431,8 +431,8 @@ private fun DrawScope.drawNoteLabel(
     val black = PitchMath.isBlackKey(midi)
     val isC = ((midi % 12) + 12) % 12 == 0
     val name = PitchMath.noteName(midi.toDouble())
-    val maxWidth = if (black) keyboardWidth * 0.66f - 5.dp.toPx() else keyboardWidth - 7.dp.toPx()
-    var labelPx = minOf(10.5.sp.toPx(), minOf(rowHeight * 0.36f, keyboardWidth * if (black) 0.23f else 0.27f))
+    val maxWidth = if (black) keyboardWidth * 0.74f - 5.dp.toPx() else keyboardWidth - 7.dp.toPx()
+    var labelPx = minOf(10.5.sp.toPx(), minOf(rowHeight * 0.36f, keyboardWidth * if (black) 0.25f else 0.27f))
     var style = labelStyle.copy(
         color = if (black) Color.White.copy(alpha = 0.94f) else MonitorPalette.lightInk.copy(alpha = 0.8f),
         fontSize = labelPx.toSp(),
@@ -444,9 +444,9 @@ private fun DrawScope.drawNoteLabel(
         style = style.copy(fontSize = labelPx.toSp())
         label = textMeasurer.measure(name, style)
     }
-    val maxHeight = max(rowHeight * if (black) 0.62f else 1.35f, 8.dp.toPx())
+    val maxHeight = max(rowHeight * if (black) 1.06f else 1.35f, 8.dp.toPx())
     if (label.size.width > maxWidth || label.size.height > maxHeight) return
-    val labelX = if (black) keyboardWidth * 0.33f - label.size.width / 2f else keyboardWidth - label.size.width - 3.5.dp.toPx()
+    val labelX = if (black) keyboardWidth * 0.37f - label.size.width / 2f else keyboardWidth - label.size.width - 3.5.dp.toPx()
     drawText(label, topLeft = Offset(labelX, yy - label.size.height / 2f))
 }
 

@@ -264,11 +264,11 @@ struct PitchChartView: View {
         detailed: Bool
     ) {
         let yy = pitchY(Double(midi))
-        let height = max(2, rowHeight * 0.62)
+        let height = max(2, rowHeight * 1.06)
         let key = CGRect(
             x: 0,
             y: yy - height / 2,
-            width: scaledKeyboardWidth * 0.66,
+            width: scaledKeyboardWidth * 0.74,
             height: height
         )
         guard key.maxY >= 0, key.minY <= canvasHeight else { return }
@@ -301,8 +301,8 @@ struct PitchChartView: View {
         let isC = ((midi % 12) + 12) % 12 == 0
         let name = PitchMath.noteName(midi: Double(midi))
         let labelColor = black ? Color.white.opacity(0.94) : MonitorPalette.ink(.light).opacity(0.8)
-        let maxWidth = black ? width * 0.66 - 5 : width - 7
-        var fontSize = min(10.5, min(rowHeight * 0.36, black ? width * 0.23 : width * 0.27))
+        let maxWidth = black ? width * 0.74 - 5 : width - 7
+        var fontSize = min(10.5, min(rowHeight * 0.36, black ? width * 0.25 : width * 0.27))
         var resolved = context.resolve(
             Text(name)
                 .font(.system(size: fontSize, weight: isC ? .semibold : .regular))
@@ -318,8 +318,8 @@ struct PitchChartView: View {
             )
             textSize = resolved.measure(in: CGSize(width: 80, height: 24))
         }
-        guard textSize.width <= maxWidth, textSize.height <= max(rowHeight * (black ? 0.62 : 1.35), 8) else { return }
-        let x = black ? width * 0.33 : width - textSize.width / 2 - 3.5
+        guard textSize.width <= maxWidth, textSize.height <= max(rowHeight * (black ? 1.06 : 1.35), 8) else { return }
+        let x = black ? width * 0.37 : width - textSize.width / 2 - 3.5
         context.draw(resolved, at: CGPoint(x: x, y: yy))
     }
 
