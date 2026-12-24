@@ -31,6 +31,7 @@
 core/       共用音高检测
 ios/        SwiftUI App
 android/    Jetpack Compose App
+web/        官网、用户协议、隐私协议和联系我们
 ```
 
 ## 共用核心
@@ -53,3 +54,13 @@ cd android
 ```
 
 需要 Android SDK、NDK 和 CMake。最低系统 Android 8.0（API 26）。
+
+## 官网
+
+```bash
+cd web
+pnpm install
+pnpm dev
+```
+
+官网包含介绍、用户协议、隐私协议和联系我们。部署到 Cloudflare 时，在 `web` 目录执行 `pnpm deploy`。
