@@ -80,6 +80,7 @@ struct PitchChartView: View {
             drawKeyboard(
                 context: context,
                 plot: plot,
+                canvasHeight: size.height,
                 firstMidi: firstMidi,
                 lastMidi: lastMidi,
                 rowHeight: rowHeight,
@@ -183,6 +184,7 @@ struct PitchChartView: View {
     private func drawKeyboard(
         context: GraphicsContext,
         plot: CGRect,
+        canvasHeight: CGFloat,
         firstMidi: Int,
         lastMidi: Int,
         rowHeight: CGFloat,
@@ -190,22 +192,22 @@ struct PitchChartView: View {
     ) {
         var clipped = context
         let width = scaledKeyboardWidth
-        clipped.clip(to: Path(CGRect(x: 0, y: plot.minY, width: width, height: plot.height)))
+        clipped.clip(to: Path(CGRect(x: 0, y: 0, width: width, height: canvasHeight)))
         clipped.fill(
-            Path(CGRect(x: 0, y: plot.minY, width: width, height: plot.height)),
+            Path(CGRect(x: 0, y: 0, width: width, height: canvasHeight)),
             with: .color(MonitorPalette.keyBed(scheme))
         )
         let highlight = highlightedMidi
         let detailed = rowHeight >= 12
         for midi in firstMidi...lastMidi where !PitchMath.isBlackKey(midi: midi) {
-            drawWhiteKey(context: clipped, midi: midi, rowHeight: rowHeight, pitchY: y, plot: plot, highlighted: highlight == midi, detailed: detailed)
+            drawWhiteKey(context: clipped, midi: midi, rowHeight: rowHeight, pitchY: y, canvasHeight: canvasHeight, highlighted: highlight == midi, detailed: detailed)
         }
         for midi in firstMidi...lastMidi where PitchMath.isBlackKey(midi: midi) {
-            drawBlackKey(context: clipped, midi: midi, rowHeight: rowHeight, pitchY: y, plot: plot, highlighted: highlight == midi, detailed: detailed)
+            drawBlackKey(context: clipped, midi: midi, rowHeight: rowHeight, pitchY: y, canvasHeight: canvasHeight, highlighted: highlight == midi, detailed: detailed)
         }
         for midi in firstMidi...lastMidi {
             let yy = y(Double(midi))
-            if yy < plot.minY - rowHeight / 2 || yy > plot.maxY + rowHeight / 2 { continue }
+            if yy < -rowHeight / 2 || yy > canvasHeight + rowHeight / 2 { continue }
             let black = PitchMath.isBlackKey(midi: midi)
             let isC = ((midi % 12) + 12) % 12 == 0
             if rowHeight >= 16, width >= 34, isC || rowHeight >= 34 {
@@ -221,8 +223,8 @@ struct PitchChartView: View {
             }
         }
         var edge = Path()
-        edge.move(to: CGPoint(x: width, y: plot.minY))
-        edge.addLine(to: CGPoint(x: width, y: plot.maxY))
+        edge.move(to: CGPoint(x: width, y: 0))
+        edge.addLine(to: CGPoint(x: width, y: canvasHeight))
         context.stroke(edge, with: .color(MonitorPalette.ink(scheme).opacity(0.12)), lineWidth: 0.5)
     }
 
@@ -231,12 +233,12 @@ struct PitchChartView: View {
         midi: Int,
         rowHeight: CGFloat,
         pitchY: (Double) -> CGFloat,
-        plot: CGRect,
+        canvasHeight: CGFloat,
         highlighted: Bool,
         detailed: Bool
     ) {
         let yy = pitchY(Double(midi))
-        if yy < plot.minY - rowHeight / 2 || yy > plot.maxY + rowHeight / 2 { return }
+        if yy < -rowHeight / 2 || yy > canvasHeight + rowHeight / 2 { return }
         let gap = min(0.55, rowHeight * 0.035)
         let key = CGRect(x: 0, y: yy - rowHeight / 2 + gap, width: scaledKeyboardWidth - 0.5, height: max(1, rowHeight - gap * 2))
         let radius = detailed ? min(1.2, key.height * 0.1) : 0
@@ -267,12 +269,12 @@ struct PitchChartView: View {
         midi: Int,
         rowHeight: CGFloat,
         pitchY: (Double) -> CGFloat,
-        plot: CGRect,
+        canvasHeight: CGFloat,
         highlighted: Bool,
         detailed: Bool
     ) {
         let yy = pitchY(Double(midi))
-        if yy < plot.minY - rowHeight / 2 || yy > plot.maxY + rowHeight / 2 { return }
+        if yy < -rowHeight / 2 || yy > canvasHeight + rowHeight / 2 { return }
         let gap = min(0.55, rowHeight * 0.035)
         let bed = CGRect(x: 0, y: yy - rowHeight / 2 + gap, width: scaledKeyboardWidth - 0.5, height: max(1, rowHeight - gap * 2))
         let bedRadius = detailed ? min(1.2, bed.height * 0.1) : 0

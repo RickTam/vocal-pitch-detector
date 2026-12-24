@@ -174,18 +174,17 @@ fun PitchChart(
         val keyBed = if (dark) MonitorPalette.darkKeyBed else MonitorPalette.lightKeyBed
         drawRect(
             keyBed,
-            topLeft = Offset(0f, plotTop),
-            size = Size(keyboardWidth, plotHeight),
+            topLeft = Offset(0f, 0f),
+            size = Size(keyboardWidth, size.height),
         )
-        clipRect(left = 0f, top = plotTop, right = keyboardWidth, bottom = plotTop + plotHeight) {
+        clipRect(left = 0f, top = 0f, right = keyboardWidth, bottom = size.height) {
             val detailed = rowHeight >= 12.dp.toPx()
             for (midi in firstMidi..lastMidi) {
                 if (PitchMath.isBlackKey(midi)) continue
                 drawWhiteKey(
                     yy = y(midi.toDouble()),
                     rowHeight = rowHeight,
-                    plotTop = plotTop,
-                    plotHeight = plotHeight,
+                    canvasHeight = size.height,
                     keyboardWidth = keyboardWidth,
                     dark = dark,
                     highlighted = highlightMidi == midi,
@@ -199,8 +198,7 @@ fun PitchChart(
                 drawBlackKey(
                     yy = y(midi.toDouble()),
                     rowHeight = rowHeight,
-                    plotTop = plotTop,
-                    plotHeight = plotHeight,
+                    canvasHeight = size.height,
                     keyboardWidth = keyboardWidth,
                     dark = dark,
                     highlighted = highlightMidi == midi,
@@ -211,7 +209,7 @@ fun PitchChart(
             }
             for (midi in firstMidi..lastMidi) {
                 val yy = y(midi.toDouble())
-                if (yy < plotTop - rowHeight / 2 || yy > plotTop + plotHeight + rowHeight / 2) continue
+                if (yy < -rowHeight / 2 || yy > size.height + rowHeight / 2) continue
                 val black = PitchMath.isBlackKey(midi)
                 val isC = ((midi % 12) + 12) % 12 == 0
                 if (rowHeight >= 16.dp.toPx() && keyboardWidth >= 34.dp.toPx() && (isC || rowHeight >= 34.dp.toPx())) {
@@ -229,8 +227,8 @@ fun PitchChart(
         }
         drawLine(
             color = gridColor.copy(alpha = 0.16f),
-            start = Offset(keyboardWidth, plotTop),
-            end = Offset(keyboardWidth, plotTop + plotHeight),
+            start = Offset(keyboardWidth, 0f),
+            end = Offset(keyboardWidth, size.height),
             strokeWidth = 1f,
         )
         for (midi in firstMidi..lastMidi) {
@@ -347,8 +345,7 @@ fun PitchChart(
 private fun DrawScope.drawWhiteKey(
     yy: Float,
     rowHeight: Float,
-    plotTop: Float,
-    plotHeight: Float,
+    canvasHeight: Float,
     keyboardWidth: Float,
     dark: Boolean,
     highlighted: Boolean,
@@ -356,7 +353,7 @@ private fun DrawScope.drawWhiteKey(
     detailed: Boolean,
     curveColor: Color,
 ) {
-    if (yy < plotTop - rowHeight / 2 || yy > plotTop + plotHeight + rowHeight / 2) return
+    if (yy < -rowHeight / 2 || yy > canvasHeight + rowHeight / 2) return
     val gap = minOf(0.55f, rowHeight * 0.035f)
     val left = 0f
     val top = yy - rowHeight / 2 + gap
@@ -388,8 +385,7 @@ private fun DrawScope.drawWhiteKey(
 private fun DrawScope.drawBlackKey(
     yy: Float,
     rowHeight: Float,
-    plotTop: Float,
-    plotHeight: Float,
+    canvasHeight: Float,
     keyboardWidth: Float,
     dark: Boolean,
     highlighted: Boolean,
@@ -397,7 +393,7 @@ private fun DrawScope.drawBlackKey(
     detailed: Boolean,
     curveColor: Color,
 ) {
-    if (yy < plotTop - rowHeight / 2 || yy > plotTop + plotHeight + rowHeight / 2) return
+    if (yy < -rowHeight / 2 || yy > canvasHeight + rowHeight / 2) return
     val gap = minOf(0.55f, rowHeight * 0.035f)
     val bedTop = yy - rowHeight / 2 + gap
     val bedBottom = bedTop + max(1f, rowHeight - gap * 2)
