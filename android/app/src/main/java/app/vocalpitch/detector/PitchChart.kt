@@ -8,10 +8,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -44,7 +47,6 @@ fun PitchChart(
     val gridColor = MaterialTheme.colorScheme.onSurface
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val curveColor = MaterialTheme.colorScheme.primary
-    val canvasColor = MaterialTheme.colorScheme.background
     val labelStyle = TextStyle(color = labelColor, fontSize = 11.sp)
 
     Canvas(
@@ -81,37 +83,50 @@ fun PitchChart(
         val firstMidi = floor(midiAtScreenBottom).toInt()
         val lastMidi = ceil(midiAtScreenTop).toInt()
         val dark = curveColor == MonitorPalette.darkCurve
-        val whiteKey = if (dark) MonitorPalette.darkWhiteKey else MonitorPalette.lightWhiteKey
-        val blackKey = if (dark) MonitorPalette.darkBlackKey else MonitorPalette.lightBlackKey
         val highlightMidi = highlightedMidi(samples, playhead)
+        val keyBed = if (dark) MonitorPalette.darkKeyBed else MonitorPalette.lightKeyBed
         drawRect(
-            canvasColor,
+            keyBed,
             topLeft = Offset(0f, plotTop),
             size = Size(keyboardWidth, plotHeight),
         )
         clipRect(left = 0f, top = plotTop, right = keyboardWidth, bottom = plotTop + plotHeight) {
+            val detailed = rowHeight >= 12.dp.toPx()
+            for (midi in firstMidi..lastMidi) {
+                if (PitchMath.isBlackKey(midi)) continue
+                drawWhiteKey(
+                    yy = y(midi.toDouble()),
+                    rowHeight = rowHeight,
+                    plotTop = plotTop,
+                    plotHeight = plotHeight,
+                    keyboardWidth = keyboardWidth,
+                    dark = dark,
+                    highlighted = highlightMidi == midi,
+                    detailed = detailed,
+                    curveColor = curveColor,
+                )
+            }
+            for (midi in firstMidi..lastMidi) {
+                if (!PitchMath.isBlackKey(midi)) continue
+                drawBlackKey(
+                    yy = y(midi.toDouble()),
+                    rowHeight = rowHeight,
+                    plotTop = plotTop,
+                    plotHeight = plotHeight,
+                    keyboardWidth = keyboardWidth,
+                    dark = dark,
+                    highlighted = highlightMidi == midi,
+                    detailed = detailed,
+                    curveColor = curveColor,
+                )
+            }
             for (midi in firstMidi..lastMidi) {
                 val yy = y(midi.toDouble())
                 if (yy < plotTop - rowHeight / 2 || yy > plotTop + plotHeight + rowHeight / 2) continue
                 val black = PitchMath.isBlackKey(midi)
-                val inset = minOf(1f, rowHeight * 0.08f)
-                val keyWidth = if (black) keyboardWidth * 0.62f else keyboardWidth
-                val keyTop = yy - rowHeight / 2 + inset
-                val keyHeight = max(1f, rowHeight - inset * 2)
-                drawRect(
-                    color = if (black) blackKey else whiteKey,
-                    topLeft = Offset(0f, keyTop),
-                    size = Size(keyWidth, keyHeight),
-                )
-                if (highlightMidi == midi) {
-                    drawRect(
-                        color = curveColor.copy(alpha = 0.42f),
-                        topLeft = Offset(0f, keyTop),
-                        size = Size(keyWidth, keyHeight),
-                    )
-                }
                 val isC = ((midi % 12) + 12) % 12 == 0
                 if (rowHeight >= 16.dp.toPx() && (isC || rowHeight >= 34.dp.toPx())) {
+                    val keyWidth = if (black) keyboardWidth * 0.64f else keyboardWidth - 1f
                     val labelPx = rowHeight * 0.42f
                     val keyLabelStyle = labelStyle.copy(
                         color = if (black) Color.White.copy(alpha = 0.92f) else MonitorPalette.lightInk.copy(alpha = 0.78f),
@@ -197,6 +212,138 @@ fun PitchChart(
             if (xx >= plotLeft && xx <= plotLeft + plotWidth) {
                 drawLine(playheadColor.copy(alpha = 0.9f), Offset(xx, plotTop), Offset(xx, plotTop + plotHeight), 2.4f)
             }
+        }
+    }
+}
+
+private fun DrawScope.drawWhiteKey(
+    yy: Float,
+    rowHeight: Float,
+    plotTop: Float,
+    plotHeight: Float,
+    keyboardWidth: Float,
+    dark: Boolean,
+    highlighted: Boolean,
+    detailed: Boolean,
+    curveColor: Color,
+) {
+    if (yy < plotTop - rowHeight / 2 || yy > plotTop + plotHeight + rowHeight / 2) return
+    val gap = minOf(0.35f, rowHeight * 0.025f)
+    val left = 0f
+    val top = yy - rowHeight / 2 + gap
+    val right = keyboardWidth - 0.5f
+    val bottom = top + max(1f, rowHeight - gap * 2)
+    val radius = if (detailed) minOf(2.4f, (bottom - top) * 0.18f) else 0f
+    val path = keyPath(left, top, right, bottom, radius)
+    drawPath(
+        path,
+        brush = Brush.linearGradient(
+            colors = listOf(
+                if (dark) MonitorPalette.darkWhiteKeyBack else MonitorPalette.lightWhiteKeyBack,
+                if (dark) MonitorPalette.darkWhiteKeyFront else MonitorPalette.lightWhiteKeyFront,
+            ),
+            start = Offset(left, (top + bottom) / 2f),
+            end = Offset(right, (top + bottom) / 2f),
+        ),
+    )
+    if (detailed) {
+        val seam = if (dark) MonitorPalette.darkWhiteKeySeam else MonitorPalette.lightWhiteKeySeam
+        drawLine(seam.copy(alpha = 0.9f), Offset(left, bottom - 0.6f), Offset(right - radius, bottom - 0.6f), 0.7f)
+        drawLine(
+            Color.White.copy(alpha = if (dark) 0.28f else 0.8f),
+            Offset(left, top + 0.5f),
+            Offset(right - radius, top + 0.5f),
+            0.6f,
+        )
+    }
+    if (highlighted) {
+        drawPath(path, curveColor.copy(alpha = 0.38f))
+        drawPath(path, Color.Black.copy(alpha = if (dark) 0.08f else 0.04f))
+    }
+}
+
+private fun DrawScope.drawBlackKey(
+    yy: Float,
+    rowHeight: Float,
+    plotTop: Float,
+    plotHeight: Float,
+    keyboardWidth: Float,
+    dark: Boolean,
+    highlighted: Boolean,
+    detailed: Boolean,
+    curveColor: Color,
+) {
+    if (yy < plotTop - rowHeight / 2 || yy > plotTop + plotHeight + rowHeight / 2) return
+    val gap = minOf(0.35f, rowHeight * 0.025f)
+    val bedTop = yy - rowHeight / 2 + gap
+    val bedBottom = bedTop + max(1f, rowHeight - gap * 2)
+    val bedRight = keyboardWidth - 0.5f
+    val bedRadius = if (detailed) minOf(2.4f, (bedBottom - bedTop) * 0.18f) else 0f
+    drawPath(
+        keyPath(0f, bedTop, bedRight, bedBottom, bedRadius),
+        brush = Brush.linearGradient(
+            colors = listOf(
+                (if (dark) MonitorPalette.darkWhiteKeyBack else MonitorPalette.lightWhiteKeyBack).copy(alpha = 0.92f),
+                (if (dark) MonitorPalette.darkWhiteKeyFront else MonitorPalette.lightWhiteKeyFront).copy(alpha = 0.88f),
+            ),
+            start = Offset(0f, (bedTop + bedBottom) / 2f),
+            end = Offset(bedRight, (bedTop + bedBottom) / 2f),
+        ),
+    )
+    if (detailed) {
+        val seam = if (dark) MonitorPalette.darkWhiteKeySeam else MonitorPalette.lightWhiteKeySeam
+        drawLine(seam.copy(alpha = 0.75f), Offset(0f, bedBottom - 0.6f), Offset(bedRight - bedRadius, bedBottom - 0.6f), 0.6f)
+    }
+    val inset = minOf(1.6f, rowHeight * 0.14f)
+    val left = 0f
+    val top = yy - rowHeight / 2 + inset
+    val right = keyboardWidth * 0.64f
+    val bottom = top + max(1f, rowHeight - inset * 2)
+    val radius = if (detailed) minOf(2.2f, (bottom - top) * 0.22f) else 0f
+    if (detailed) {
+        drawPath(
+            keyPath(left + 0.8f, top + 1.1f, right + 0.8f, bottom + 1.1f, radius),
+            Color.Black.copy(alpha = if (dark) 0.45f else 0.22f),
+        )
+    }
+    val path = keyPath(left, top, right, bottom, radius)
+    drawPath(
+        path,
+        brush = Brush.linearGradient(
+            colors = listOf(
+                if (dark) MonitorPalette.darkBlackKeyTop else MonitorPalette.lightBlackKeyTop,
+                if (dark) MonitorPalette.darkBlackKeyBottom else MonitorPalette.lightBlackKeyBottom,
+            ),
+            start = Offset((left + right) / 2f, top),
+            end = Offset((left + right) / 2f, bottom),
+        ),
+    )
+    if (detailed) {
+        drawLine(
+            Color.White.copy(alpha = if (dark) 0.22f else 0.28f),
+            Offset(left + 1f, top + 0.7f),
+            Offset(right - radius - 1f, top + 0.7f),
+            0.7f,
+        )
+    }
+    if (highlighted) {
+        drawPath(path, curveColor.copy(alpha = 0.46f))
+    }
+}
+
+private fun keyPath(left: Float, top: Float, right: Float, bottom: Float, radius: Float): Path {
+    val radius = minOf(radius, (bottom - top) / 2f, (right - left) / 2f)
+    return Path().apply {
+        if (radius <= 0.4f) {
+            addRect(Rect(left, top, right, bottom))
+        } else {
+            moveTo(left, top)
+            lineTo(right - radius, top)
+            quadraticTo(right, top, right, top + radius)
+            lineTo(right, bottom - radius)
+            quadraticTo(right, bottom, right - radius, bottom)
+            lineTo(left, bottom)
+            close()
         }
     }
 }

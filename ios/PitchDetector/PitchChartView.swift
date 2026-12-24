@@ -142,40 +142,152 @@ struct PitchChartView: View {
         clipped.clip(to: Path(CGRect(x: 0, y: plot.minY, width: keyboardWidth, height: plot.height)))
         clipped.fill(
             Path(CGRect(x: 0, y: plot.minY, width: keyboardWidth, height: plot.height)),
-            with: .color(MonitorPalette.canvas(scheme))
+            with: .color(MonitorPalette.keyBed(scheme))
         )
         let highlight = highlightedMidi
+        let detailed = rowHeight >= 12
+        for midi in firstMidi...lastMidi where !PitchMath.isBlackKey(midi: midi) {
+            drawWhiteKey(context: clipped, midi: midi, rowHeight: rowHeight, pitchY: y, plot: plot, highlighted: highlight == midi, detailed: detailed)
+        }
+        for midi in firstMidi...lastMidi where PitchMath.isBlackKey(midi: midi) {
+            drawBlackKey(context: clipped, midi: midi, rowHeight: rowHeight, pitchY: y, plot: plot, highlighted: highlight == midi, detailed: detailed)
+        }
         for midi in firstMidi...lastMidi {
             let yy = y(Double(midi))
             if yy < plot.minY - rowHeight / 2 || yy > plot.maxY + rowHeight / 2 { continue }
             let black = PitchMath.isBlackKey(midi: midi)
-            let inset = min(1, rowHeight * 0.08)
-            let keyWidth = black ? keyboardWidth * 0.62 : keyboardWidth
-            let key = CGRect(
-                x: 0,
-                y: yy - rowHeight / 2 + inset,
-                width: keyWidth,
-                height: max(1, rowHeight - inset * 2)
-            )
-            clipped.fill(Path(key), with: .color(black ? MonitorPalette.blackKey(scheme) : MonitorPalette.whiteKey(scheme)))
-            if highlight == midi {
-                clipped.fill(Path(key), with: .color(MonitorPalette.curve(scheme).opacity(0.42)))
-            }
             let isC = ((midi % 12) + 12) % 12 == 0
             if rowHeight >= 16, isC || rowHeight >= 34 {
+                let keyWidth = black ? keyboardWidth * 0.64 : keyboardWidth - 1
                 let labelColor = black ? Color.white.opacity(0.92) : MonitorPalette.ink(.light).opacity(0.78)
                 clipped.draw(
                     Text(PitchMath.noteName(midi: Double(midi)))
                         .font(.system(size: min(11, rowHeight * 0.42), weight: isC ? .semibold : .regular))
                         .foregroundStyle(labelColor),
-                    at: CGPoint(x: black ? key.maxX - 13 : keyboardWidth - 16, y: yy)
+                    at: CGPoint(x: black ? keyWidth - 13 : keyboardWidth - 16, y: yy)
                 )
             }
         }
         var edge = Path()
         edge.move(to: CGPoint(x: keyboardWidth, y: plot.minY))
         edge.addLine(to: CGPoint(x: keyboardWidth, y: plot.maxY))
-        context.stroke(edge, with: .color(MonitorPalette.ink(scheme).opacity(0.16)), lineWidth: 0.5)
+        context.stroke(edge, with: .color(MonitorPalette.ink(scheme).opacity(0.12)), lineWidth: 0.5)
+    }
+
+    private func drawWhiteKey(
+        context: GraphicsContext,
+        midi: Int,
+        rowHeight: CGFloat,
+        pitchY: (Double) -> CGFloat,
+        plot: CGRect,
+        highlighted: Bool,
+        detailed: Bool
+    ) {
+        let yy = pitchY(Double(midi))
+        if yy < plot.minY - rowHeight / 2 || yy > plot.maxY + rowHeight / 2 { return }
+        let gap = min(0.35, rowHeight * 0.025)
+        let key = CGRect(x: 0, y: yy - rowHeight / 2 + gap, width: keyboardWidth - 0.5, height: max(1, rowHeight - gap * 2))
+        let radius = detailed ? min(2.4, key.height * 0.18) : 0
+        let path = keyPath(key, radius: radius)
+        context.fill(
+            path,
+            with: .linearGradient(
+                Gradient(colors: [MonitorPalette.whiteKeyBack(scheme), MonitorPalette.whiteKeyFront(scheme)]),
+                startPoint: CGPoint(x: key.minX, y: key.midY),
+                endPoint: CGPoint(x: key.maxX, y: key.midY)
+            )
+        )
+        if detailed {
+            var lip = Path()
+            lip.move(to: CGPoint(x: key.minX, y: key.maxY - 0.6))
+            lip.addLine(to: CGPoint(x: key.maxX - radius, y: key.maxY - 0.6))
+            context.stroke(lip, with: .color(MonitorPalette.whiteKeySeam(scheme).opacity(0.9)), lineWidth: 0.7)
+            var shine = Path()
+            shine.move(to: CGPoint(x: key.minX, y: key.minY + 0.5))
+            shine.addLine(to: CGPoint(x: key.maxX - radius, y: key.minY + 0.5))
+            context.stroke(shine, with: .color(Color.white.opacity(scheme == .dark ? 0.28 : 0.8)), lineWidth: 0.6)
+        }
+        if highlighted {
+            context.fill(path, with: .color(MonitorPalette.curve(scheme).opacity(0.38)))
+            context.fill(path, with: .color(Color.black.opacity(scheme == .dark ? 0.08 : 0.04)))
+        }
+    }
+
+    private func drawBlackKey(
+        context: GraphicsContext,
+        midi: Int,
+        rowHeight: CGFloat,
+        pitchY: (Double) -> CGFloat,
+        plot: CGRect,
+        highlighted: Bool,
+        detailed: Bool
+    ) {
+        let yy = pitchY(Double(midi))
+        if yy < plot.minY - rowHeight / 2 || yy > plot.maxY + rowHeight / 2 { return }
+        let gap = min(0.35, rowHeight * 0.025)
+        let bed = CGRect(x: 0, y: yy - rowHeight / 2 + gap, width: keyboardWidth - 0.5, height: max(1, rowHeight - gap * 2))
+        let bedRadius = detailed ? min(2.4, bed.height * 0.18) : 0
+        context.fill(
+            keyPath(bed, radius: bedRadius),
+            with: .linearGradient(
+                Gradient(colors: [
+                    MonitorPalette.whiteKeyBack(scheme).opacity(0.92),
+                    MonitorPalette.whiteKeyFront(scheme).opacity(0.88)
+                ]),
+                startPoint: CGPoint(x: bed.minX, y: bed.midY),
+                endPoint: CGPoint(x: bed.maxX, y: bed.midY)
+            )
+        )
+        if detailed {
+            var seam = Path()
+            seam.move(to: CGPoint(x: bed.minX, y: bed.maxY - 0.6))
+            seam.addLine(to: CGPoint(x: bed.maxX - bedRadius, y: bed.maxY - 0.6))
+            context.stroke(seam, with: .color(MonitorPalette.whiteKeySeam(scheme).opacity(0.75)), lineWidth: 0.6)
+        }
+        let inset = min(1.6, rowHeight * 0.14)
+        let key = CGRect(
+            x: 0,
+            y: yy - rowHeight / 2 + inset,
+            width: keyboardWidth * 0.64,
+            height: max(1, rowHeight - inset * 2)
+        )
+        let radius = detailed ? min(2.2, key.height * 0.22) : 0
+        if detailed {
+            let shadow = key.offsetBy(dx: 0.8, dy: 1.1)
+            context.fill(keyPath(shadow, radius: radius), with: .color(Color.black.opacity(scheme == .dark ? 0.45 : 0.22)))
+        }
+        let path = keyPath(key, radius: radius)
+        context.fill(
+            path,
+            with: .linearGradient(
+                Gradient(colors: [MonitorPalette.blackKeyTop(scheme), MonitorPalette.blackKeyBottom(scheme)]),
+                startPoint: CGPoint(x: key.midX, y: key.minY),
+                endPoint: CGPoint(x: key.midX, y: key.maxY)
+            )
+        )
+        if detailed {
+            var shine = Path()
+            shine.move(to: CGPoint(x: key.minX + 1, y: key.minY + 0.7))
+            shine.addLine(to: CGPoint(x: key.maxX - radius - 1, y: key.minY + 0.7))
+            context.stroke(shine, with: .color(MonitorPalette.blackKeyHighlight(scheme)), lineWidth: 0.7)
+        }
+        if highlighted {
+            context.fill(path, with: .color(MonitorPalette.curve(scheme).opacity(0.46)))
+        }
+    }
+
+    private func keyPath(_ key: CGRect, radius: CGFloat) -> Path {
+        let radius = min(radius, key.height / 2, key.width / 2)
+        guard radius > 0.4 else { return Path(key) }
+        var path = Path()
+        path.move(to: CGPoint(x: key.minX, y: key.minY))
+        path.addLine(to: CGPoint(x: key.maxX - radius, y: key.minY))
+        path.addQuadCurve(to: CGPoint(x: key.maxX, y: key.minY + radius), control: CGPoint(x: key.maxX, y: key.minY))
+        path.addLine(to: CGPoint(x: key.maxX, y: key.maxY - radius))
+        path.addQuadCurve(to: CGPoint(x: key.maxX - radius, y: key.maxY), control: CGPoint(x: key.maxX, y: key.maxY))
+        path.addLine(to: CGPoint(x: key.minX, y: key.maxY))
+        path.closeSubpath()
+        return path
     }
 
     private var highlightedMidi: Int? {
