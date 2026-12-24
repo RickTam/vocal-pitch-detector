@@ -56,6 +56,7 @@ struct ContentView: View {
             }
         }
         .tint(MonitorPalette.curve(resolvedScheme))
+        .environment(\.colorScheme, resolvedScheme)
         .onAppear { applyWindowStyle() }
         .onChange(of: appearanceRaw) { _, _ in
             applyWindowStyle()
@@ -69,8 +70,9 @@ struct ContentView: View {
         HStack(alignment: .center, spacing: 8) {
             iconButton("存档", systemImage: "tray.full") { showArchive = true }
             Text(engine.currentNote)
-                .font(.system(size: 22, weight: .semibold, design: .rounded))
+                .font(.system(size: 28, weight: .semibold, design: .rounded))
                 .foregroundStyle(MonitorPalette.ink(resolvedScheme))
+                .monospacedDigit()
             Text(topDetail)
                 .font(.caption)
                 .foregroundStyle(MonitorPalette.muted(resolvedScheme))
@@ -83,7 +85,9 @@ struct ContentView: View {
             iconButton("示例", systemImage: "waveform") { engine.playDemoPhrase() }
                 .disabled(engine.isSessionActive)
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .monitorGlass(in: Capsule())
     }
 
     private var topDetail: String {
@@ -121,19 +125,34 @@ struct ContentView: View {
                 engine.saveCurrentTake()
             }
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .monitorGlass(in: Capsule())
     }
 
     private var recordButton: some View {
-        Button(action: engine.toggleRecordPause) {
-            Image(systemName: recordSymbol)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 50, height: 50)
-                .background(recordColor, in: Circle())
-                .frame(maxWidth: .infinity)
+        Group {
+            if #available(iOS 26.0, *) {
+                Button(action: engine.toggleRecordPause) {
+                    Image(systemName: recordSymbol)
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(width: 52, height: 52)
+                }
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.circle)
+                .tint(recordColor)
+            } else {
+                Button(action: engine.toggleRecordPause) {
+                    Image(systemName: recordSymbol)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 52)
+                        .background(recordColor, in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
         .accessibilityLabel(recordTitle)
     }
 
@@ -167,9 +186,10 @@ struct ContentView: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(MonitorPalette.ink(resolvedScheme).opacity(0.78))
+                .foregroundStyle(MonitorPalette.ink(resolvedScheme))
                 .frame(width: 32, height: 32)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(title)
     }
 
@@ -193,7 +213,7 @@ struct ContentView: View {
         } label: {
             Image(systemName: appearance == .dark ? "moon.fill" : "circle.lefthalf.filled")
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(MonitorPalette.ink(resolvedScheme).opacity(0.78))
+                .foregroundStyle(MonitorPalette.ink(resolvedScheme))
                 .frame(width: 32, height: 32)
         }
         .accessibilityLabel("外观")
@@ -246,6 +266,17 @@ struct ContentView: View {
                 .onChange(of: proxy.size.height) { _, height in
                     update(height)
                 }
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func monitorGlass(in shape: some Shape) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular, in: shape)
+        } else {
+            self
         }
     }
 }

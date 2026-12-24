@@ -2,30 +2,30 @@ import SwiftUI
 
 enum MonitorPalette {
     static func canvas(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.078, green: 0.075, blue: 0.067) : Color(red: 0.957, green: 0.945, blue: 0.922)
+        scheme == .dark ? Color(red: 0.043, green: 0.047, blue: 0.059) : Color(red: 0.925, green: 0.937, blue: 0.949)
     }
 
     static func ink(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.929, green: 0.910, blue: 0.875) : Color(red: 0.122, green: 0.110, blue: 0.094)
+        scheme == .dark ? Color(red: 0.953, green: 0.957, blue: 0.965) : Color(red: 0.071, green: 0.078, blue: 0.102)
     }
 
     static func muted(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.639, green: 0.612, blue: 0.569) : Color(red: 0.486, green: 0.463, blue: 0.424)
+        scheme == .dark ? Color(red: 0.604, green: 0.631, blue: 0.671) : Color(red: 0.431, green: 0.455, blue: 0.502)
     }
 
     static func curve(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.557, green: 0.816, blue: 0.776) : Color(red: 0.141, green: 0.369, blue: 0.349)
+        scheme == .dark ? Color(red: 0.431, green: 0.831, blue: 0.910) : Color(red: 0.047, green: 0.431, blue: 0.510)
     }
 
     static func record(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.831, green: 0.471, blue: 0.361) : Color(red: 0.710, green: 0.322, blue: 0.227)
+        scheme == .dark ? Color(red: 1.000, green: 0.353, blue: 0.314) : Color(red: 0.886, green: 0.239, blue: 0.204)
     }
 
     static func pause(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.831, green: 0.624, blue: 0.361) : Color(red: 0.690, green: 0.478, blue: 0.220)
+        scheme == .dark ? Color(red: 0.941, green: 0.698, blue: 0.290) : Color(red: 0.851, green: 0.467, blue: 0.024)
     }
 
     static func playhead(_ scheme: ColorScheme) -> Color {
-        record(scheme).opacity(0.85)
+        record(scheme).opacity(0.9)
     }
 }

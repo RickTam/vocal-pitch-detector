@@ -135,7 +135,7 @@ fun PitchChart(
                 previousTime = sample.time
             }
         }
-        drawPath(path, curveColor, style = Stroke(width = 5f, cap = StrokeCap.Round))
+        drawPath(path, curveColor, style = Stroke(width = 6f, cap = StrokeCap.Round))
 
         playhead?.let { head ->
             val xx = x(head)
@@ -144,7 +144,7 @@ fun PitchChart(
             } else {
                 MonitorPalette.lightRecord
             }
-            drawLine(playheadColor.copy(alpha = 0.85f), Offset(xx, 0f), Offset(xx, size.height), 2.4f)
+            drawLine(playheadColor.copy(alpha = 0.9f), Offset(xx, 0f), Offset(xx, size.height), 2.4f)
         }
     }
 }

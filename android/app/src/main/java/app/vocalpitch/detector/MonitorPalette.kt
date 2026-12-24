@@ -5,19 +5,21 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
 object MonitorPalette {
-    val lightCanvas = Color(0xFFF4F1EB)
-    val lightInk = Color(0xFF1F1C18)
-    val lightMuted = Color(0xFF7C766C)
-    val lightCurve = Color(0xFF245E59)
-    val lightRecord = Color(0xFFB5523A)
-    val lightPause = Color(0xFFB07A38)
+    val lightCanvas = Color(0xFFECF0F2)
+    val lightInk = Color(0xFF12141A)
+    val lightMuted = Color(0xFF6E7480)
+    val lightCurve = Color(0xFF0C6E82)
+    val lightRecord = Color(0xFFE23D34)
+    val lightPause = Color(0xFFD97706)
+    val lightChrome = Color(0xE6FFFFFF)
 
-    val darkCanvas = Color(0xFF141311)
-    val darkInk = Color(0xFFEDE8DF)
-    val darkMuted = Color(0xFFA39C91)
-    val darkCurve = Color(0xFF8ED0C6)
-    val darkRecord = Color(0xFFD4785C)
-    val darkPause = Color(0xFFD49F5C)
+    val darkCanvas = Color(0xFF0B0C0F)
+    val darkInk = Color(0xFFF3F4F6)
+    val darkMuted = Color(0xFF9AA1AB)
+    val darkCurve = Color(0xFF6ED4E8)
+    val darkRecord = Color(0xFFFF5A50)
+    val darkPause = Color(0xFFF0B24A)
+    val darkChrome = Color(0xCC1C1F26)
 
     val lightScheme = lightColorScheme(
         primary = lightCurve,

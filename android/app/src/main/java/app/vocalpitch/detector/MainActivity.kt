@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
@@ -137,6 +138,8 @@ private fun PitchScreen(
     val density = LocalDensity.current
     val safeTop = WindowInsets.safeDrawing.getTop(density).toFloat()
     val safeBottom = WindowInsets.safeDrawing.getBottom(density).toFloat()
+    val dark = MaterialTheme.colorScheme.background == MonitorPalette.darkCanvas
+    val chrome = if (dark) MonitorPalette.darkChrome else MonitorPalette.lightChrome
 
     Box(modifier = Modifier.fillMaxSize()) {
         PitchChart(
@@ -168,13 +171,15 @@ private fun PitchScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onSizeChanged { topBarHeight = it.height.toFloat() }
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .background(chrome, RoundedCornerShape(28.dp))
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = { showArchive = true }) {
                     Icon(Icons.Filled.Archive, contentDescription = "存档")
                 }
-                Text(state.currentNote, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text(state.currentNote, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     when {
                         state.currentHz > 0f -> String.format("%.0f Hz  %+.0f", state.currentHz, state.currentCents)
@@ -218,7 +223,9 @@ private fun PitchScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onSizeChanged { bottomBarHeight = it.height.toFloat() }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .background(chrome, RoundedCornerShape(32.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DockIcon(
@@ -254,17 +261,9 @@ private fun PitchScreen(
                             .size(50.dp)
                             .background(
                                 if (state.recording) {
-                                    if (MaterialTheme.colorScheme.background == MonitorPalette.darkCanvas) {
-                                        MonitorPalette.darkPause
-                                    } else {
-                                        MonitorPalette.lightPause
-                                    }
+                                    if (dark) MonitorPalette.darkPause else MonitorPalette.lightPause
                                 } else {
-                                    if (MaterialTheme.colorScheme.background == MonitorPalette.darkCanvas) {
-                                        MonitorPalette.darkRecord
-                                    } else {
-                                        MonitorPalette.lightRecord
-                                    }
+                                    if (dark) MonitorPalette.darkRecord else MonitorPalette.lightRecord
                                 },
                                 CircleShape,
                             ),
