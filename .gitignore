@@ -1,0 +1,20 @@
+# macOS
+.DS_Store
+
+# Xcode
+ios/**/xcuserdata/
+ios/**/DerivedData/
+ios/**/*.xcuserstate
+ios/**/project.xcworkspace/xcuserdata/
+
+# Android
+android/.gradle/
+android/**/build/
+android/local.properties
+android/.cxx/
+android/**/.cxx/
+*.apk
+*.aab
+
+# Core host builds
+core/build/

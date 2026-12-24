@@ -1,0 +1,30 @@
+name: PitchDetector
+options:
+  bundleIdPrefix: app.vocalpitch
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  SWIFT_VERSION: "5.0"
+  CLANG_ENABLE_MODULES: YES
+targets:
+  PitchDetector:
+    type: application
+    platform: iOS
+    sources:
+      - path: PitchDetector
+      - path: ../core/src/pitch_detector.c
+      - path: ../core/include/pitch_detector.h
+        headerVisibility: project
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.vocalpitch.detector
+      PRODUCT_NAME: PitchDetector
+      INFOPLIST_FILE: PitchDetector/Info.plist
+      GENERATE_INFOPLIST_FILE: NO
+      TARGETED_DEVICE_FAMILY: "1,2"
+      SWIFT_OBJC_BRIDGING_HEADER: PitchDetector/PitchDetector-Bridging-Header.h
+      HEADER_SEARCH_PATHS:
+        - $(SRCROOT)/../core/include
+      CODE_SIGNING_ALLOWED: NO
+    info:
+      path: PitchDetector/Info.plist
