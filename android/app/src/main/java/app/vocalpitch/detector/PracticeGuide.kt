@@ -4,9 +4,20 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 enum class KeyboardSize(val title: String, val widthDp: Int) {
-    Small("小", 42),
-    Medium("中", 54),
-    Large("大", 72),
+    Small("小", 36),
+    Medium("中", 46),
+    Large("大", 60),
+    ;
+
+    companion object {
+        const val ReferenceSemitones = 24.0
+
+        fun scaledWidthDp(baseDp: Int, semitonesVisible: Double): Float {
+            val span = semitonesVisible.coerceIn(8.0, 48.0)
+            val scale = (ReferenceSemitones / span).toFloat()
+            return (baseDp * scale).coerceIn(28f, 88f)
+        }
+    }
 }
 
 enum class PracticePattern(val title: String, val degrees: List<Int>) {

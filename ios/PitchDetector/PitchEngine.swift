@@ -25,7 +25,7 @@ final class PitchEngine: ObservableObject {
     @Published var beatsPerBar = UserDefaults.standard.object(forKey: "beatsPerBar") as? Int ?? 4
     @Published var metronomeRunning = false
     @Published var beatFlash = false
-    @Published var keyboardSize = KeyboardSize(rawValue: UserDefaults.standard.string(forKey: "keyboardSize") ?? "") ?? .medium
+    @Published var keyboardSize = KeyboardSize(rawValue: UserDefaults.standard.string(forKey: "keyboardSize") ?? "") ?? .small
     @Published var lockVertical = UserDefaults.standard.bool(forKey: "lockVertical")
     @Published var guideNotes: [GuideNote] = []
     @Published var practiceStartMidi = 60

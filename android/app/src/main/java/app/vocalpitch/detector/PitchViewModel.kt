@@ -43,7 +43,7 @@ data class PitchUiState(
     val metronomeBPM: Double = 80.0,
     val beatsPerBar: Int = 4,
     val metronomeRunning: Boolean = false,
-    val keyboardSize: KeyboardSize = KeyboardSize.Medium,
+    val keyboardSize: KeyboardSize = KeyboardSize.Small,
     val lockVertical: Boolean = false,
     val guideNotes: List<GuideNote> = emptyList(),
     val practiceStartMidi: Int = 60,
@@ -68,7 +68,7 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
             beatGridEnabled = preferences.getBoolean("beatGrid", false),
             metronomeBPM = preferences.getFloat("bpm", 80f).toDouble(),
             beatsPerBar = preferences.getInt("beatsPerBar", 4),
-            keyboardSize = KeyboardSize.entries.firstOrNull { it.name == preferences.getString("keyboardSize", null) } ?: KeyboardSize.Medium,
+            keyboardSize = KeyboardSize.entries.firstOrNull { it.name == preferences.getString("keyboardSize", null) } ?: KeyboardSize.Small,
             lockVertical = preferences.getBoolean("lockVertical", false),
         ),
     )

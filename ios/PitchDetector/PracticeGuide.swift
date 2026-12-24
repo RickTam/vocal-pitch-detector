@@ -12,10 +12,18 @@ enum KeyboardSize: String, CaseIterable, Identifiable {
     }
     var width: Double {
         switch self {
-        case .small: 42
-        case .medium: 54
-        case .large: 72
+        case .small: 36
+        case .medium: 46
+        case .large: 60
         }
+    }
+
+    static let referenceSemitones = 24.0
+
+    static func scaledWidth(base: Double, semitonesVisible: Double) -> Double {
+        let span = min(48, max(8, semitonesVisible))
+        let scale = referenceSemitones / span
+        return min(88, max(28, base * scale))
     }
 }
 

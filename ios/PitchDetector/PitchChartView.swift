@@ -13,7 +13,7 @@ struct PitchChartView: View {
     @Binding var midiCenter: Double
     @Binding var semitonesVisible: Double
     var scheme: ColorScheme
-    var keyboardWidth: CGFloat = 54
+    var keyboardWidth: CGFloat = 36
     var lockVertical = false
     var beatGridEnabled = false
     var metronomeBPM = 80.0
@@ -27,7 +27,11 @@ struct PitchChartView: View {
     @State private var keyboardGesture = false
     @State private var pressedMidi: Int?
     @State private var keyHaptic = UIImpactFeedbackGenerator(style: .rigid)
-    private var plotLeading: CGFloat { keyboardWidth + 6 }
+    private var scaledKeyboardWidth: CGFloat {
+        CGFloat(KeyboardSize.scaledWidth(base: Double(keyboardWidth), semitonesVisible: semitonesVisible))
+    }
+    private var keyboardHitWidth: CGFloat { max(scaledKeyboardWidth, 36) }
+    private var plotLeading: CGFloat { scaledKeyboardWidth + 6 }
 
     var body: some View {
         GeometryReader { proxy in
@@ -185,9 +189,10 @@ struct PitchChartView: View {
         y: (Double) -> CGFloat
     ) {
         var clipped = context
-        clipped.clip(to: Path(CGRect(x: 0, y: plot.minY, width: keyboardWidth, height: plot.height)))
+        let width = scaledKeyboardWidth
+        clipped.clip(to: Path(CGRect(x: 0, y: plot.minY, width: width, height: plot.height)))
         clipped.fill(
-            Path(CGRect(x: 0, y: plot.minY, width: keyboardWidth, height: plot.height)),
+            Path(CGRect(x: 0, y: plot.minY, width: width, height: plot.height)),
             with: .color(MonitorPalette.keyBed(scheme))
         )
         let highlight = highlightedMidi
@@ -203,20 +208,21 @@ struct PitchChartView: View {
             if yy < plot.minY - rowHeight / 2 || yy > plot.maxY + rowHeight / 2 { continue }
             let black = PitchMath.isBlackKey(midi: midi)
             let isC = ((midi % 12) + 12) % 12 == 0
-            if rowHeight >= 16, isC || rowHeight >= 34 {
-                let keyWidth = black ? keyboardWidth * 0.64 : keyboardWidth - 1
+            if rowHeight >= 16, width >= 34, isC || rowHeight >= 34 {
+                let keyWidth = black ? width * 0.64 : width - 1
+                let fontSize = min(11, min(rowHeight * 0.42, width * 0.28))
                 let labelColor = black ? Color.white.opacity(0.92) : MonitorPalette.ink(.light).opacity(0.78)
                 clipped.draw(
                     Text(PitchMath.noteName(midi: Double(midi)))
-                        .font(.system(size: min(11, rowHeight * 0.42), weight: isC ? .semibold : .regular))
+                        .font(.system(size: fontSize, weight: isC ? .semibold : .regular))
                         .foregroundStyle(labelColor),
-                    at: CGPoint(x: black ? keyWidth - 13 : keyboardWidth - 16, y: yy)
+                    at: CGPoint(x: black ? keyWidth - max(10, fontSize + 2) : width - max(12, fontSize + 4), y: yy)
                 )
             }
         }
         var edge = Path()
-        edge.move(to: CGPoint(x: keyboardWidth, y: plot.minY))
-        edge.addLine(to: CGPoint(x: keyboardWidth, y: plot.maxY))
+        edge.move(to: CGPoint(x: width, y: plot.minY))
+        edge.addLine(to: CGPoint(x: width, y: plot.maxY))
         context.stroke(edge, with: .color(MonitorPalette.ink(scheme).opacity(0.12)), lineWidth: 0.5)
     }
 
@@ -232,7 +238,7 @@ struct PitchChartView: View {
         let yy = pitchY(Double(midi))
         if yy < plot.minY - rowHeight / 2 || yy > plot.maxY + rowHeight / 2 { return }
         let gap = min(0.35, rowHeight * 0.025)
-        let key = CGRect(x: 0, y: yy - rowHeight / 2 + gap, width: keyboardWidth - 0.5, height: max(1, rowHeight - gap * 2))
+        let key = CGRect(x: 0, y: yy - rowHeight / 2 + gap, width: scaledKeyboardWidth - 0.5, height: max(1, rowHeight - gap * 2))
         let radius = detailed ? min(2.4, key.height * 0.18) : 0
         let path = keyPath(key, radius: radius)
         context.fill(
@@ -272,7 +278,7 @@ struct PitchChartView: View {
         let yy = pitchY(Double(midi))
         if yy < plot.minY - rowHeight / 2 || yy > plot.maxY + rowHeight / 2 { return }
         let gap = min(0.35, rowHeight * 0.025)
-        let bed = CGRect(x: 0, y: yy - rowHeight / 2 + gap, width: keyboardWidth - 0.5, height: max(1, rowHeight - gap * 2))
+        let bed = CGRect(x: 0, y: yy - rowHeight / 2 + gap, width: scaledKeyboardWidth - 0.5, height: max(1, rowHeight - gap * 2))
         let bedRadius = detailed ? min(2.4, bed.height * 0.18) : 0
         context.fill(
             keyPath(bed, radius: bedRadius),
@@ -295,7 +301,7 @@ struct PitchChartView: View {
         let key = CGRect(
             x: 0,
             y: yy - rowHeight / 2 + inset,
-            width: keyboardWidth * 0.64,
+            width: scaledKeyboardWidth * 0.64,
             height: max(1, rowHeight - inset * 2)
         )
         let radius = detailed ? min(2.2, key.height * 0.22) : 0
@@ -352,7 +358,7 @@ struct PitchChartView: View {
     private func dragGesture(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                if keyboardGesture || value.startLocation.x <= keyboardWidth {
+                if keyboardGesture || value.startLocation.x <= keyboardHitWidth {
                     keyboardGesture = true
                     pressKey(at: value.location.y, in: size)
                     return

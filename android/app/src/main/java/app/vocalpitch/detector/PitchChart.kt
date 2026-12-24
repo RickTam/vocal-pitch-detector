@@ -52,7 +52,7 @@ fun PitchChart(
     semitonesVisible: Double,
     topInset: Float,
     bottomInset: Float,
-    keyboardWidthDp: Int = 54,
+    keyboardWidthDp: Int = 36,
     lockVertical: Boolean = false,
     beatGridEnabled: Boolean = false,
     metronomeBPM: Double = 80.0,
@@ -77,6 +77,7 @@ fun PitchChart(
     val latestKeyDown by rememberUpdatedState(onKeyDown)
     val latestKeyUp by rememberUpdatedState(onKeyUp)
     val latestViewportChange by rememberUpdatedState(onViewportChange)
+    val latestKeyboardWidthDp by rememberUpdatedState(keyboardWidthDp)
     val gridColor = MaterialTheme.colorScheme.onSurface
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val curveColor = MaterialTheme.colorScheme.primary
@@ -86,11 +87,15 @@ fun PitchChart(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .pointerInput(keyboardWidthDp) {
-                val keyboardWidthPx = with(density) { keyboardWidthDp.dp.toPx() }
+            .pointerInput(Unit) {
+                fun scaledKeyboardWidthPx(): Float {
+                    val widthDp = KeyboardSize.scaledWidthDp(latestKeyboardWidthDp, latestSemitones)
+                    return with(density) { widthDp.dp.toPx() }
+                }
+                fun keyboardHitWidthPx(): Float = max(scaledKeyboardWidthPx(), with(density) { 36.dp.toPx() })
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    if (down.position.x <= keyboardWidthPx) {
+                    if (down.position.x <= keyboardHitWidthPx()) {
                         var lastMidi: Int? = null
                         fun strike(y: Float) {
                             val plotHeight = max(1f, size.height - latestTopInset - latestBottomInset)
@@ -127,7 +132,7 @@ fun PitchChart(
                             val zoom = event.calculateZoom()
                             val pan = event.calculatePan()
                             if (pan != Offset.Zero || zoom != 1f) {
-                                val plotWidth = max(1f, size.width - (keyboardWidthDp + 6).dp.toPx() - 8.dp.toPx())
+                                val plotWidth = max(1f, size.width - scaledKeyboardWidthPx() - 6.dp.toPx() - 8.dp.toPx())
                                 val plotHeight = max(1f, size.height - latestTopInset - latestBottomInset)
                                 origin = (origin - pan.x / plotWidth * seconds).coerceAtLeast(0.0)
                                 if (!latestLockVertical) {
@@ -147,8 +152,8 @@ fun PitchChart(
                 }
             },
     ) {
-        val keyboardWidth = keyboardWidthDp.dp.toPx()
-        val plotLeft = (keyboardWidthDp + 6).dp.toPx()
+        val keyboardWidth = KeyboardSize.scaledWidthDp(keyboardWidthDp, semitonesVisible).dp.toPx()
+        val plotLeft = keyboardWidth + 6.dp.toPx()
         val plotTop = topInset
         val plotWidth = size.width - plotLeft - 8.dp.toPx()
         val plotHeight = max(1f, size.height - topInset - bottomInset)
@@ -209,9 +214,9 @@ fun PitchChart(
                 if (yy < plotTop - rowHeight / 2 || yy > plotTop + plotHeight + rowHeight / 2) continue
                 val black = PitchMath.isBlackKey(midi)
                 val isC = ((midi % 12) + 12) % 12 == 0
-                if (rowHeight >= 16.dp.toPx() && (isC || rowHeight >= 34.dp.toPx())) {
+                if (rowHeight >= 16.dp.toPx() && keyboardWidth >= 34.dp.toPx() && (isC || rowHeight >= 34.dp.toPx())) {
                     val keyWidth = if (black) keyboardWidth * 0.64f else keyboardWidth - 1f
-                    val labelPx = rowHeight * 0.42f
+                    val labelPx = minOf(rowHeight * 0.42f, keyboardWidth * 0.28f)
                     val keyLabelStyle = labelStyle.copy(
                         color = if (black) Color.White.copy(alpha = 0.92f) else MonitorPalette.lightInk.copy(alpha = 0.78f),
                         fontSize = if (labelPx < 11.sp.toPx()) labelPx.toSp() else 11.sp,
