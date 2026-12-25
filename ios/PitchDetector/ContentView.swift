@@ -357,7 +357,12 @@ struct ContentView: View {
             .navigationTitle("练声记录")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { showArchive = false }
+                    Button {
+                        showArchive = false
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("关闭")
                 }
             }
         }
@@ -458,7 +463,12 @@ struct ContentView: View {
             .navigationTitle("设置")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { showTools = false }
+                    Button {
+                        showTools = false
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("关闭")
                 }
             }
         }
@@ -500,7 +510,12 @@ struct ContentView: View {
             .navigationTitle("练声")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { showPractice = false }
+                    Button {
+                        showPractice = false
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("关闭")
                 }
             }
         }
