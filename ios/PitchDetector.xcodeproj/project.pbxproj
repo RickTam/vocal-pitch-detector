@@ -15,6 +15,8 @@
 		40AD2639A725FC36DA099794 /* KeyTonePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14A323CF9370DC3DE6CE55E6 /* KeyTonePlayer.swift */; };
 		7967E66CA6B68A3D7D1FF4C2 /* CurveFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19BABC9B15B30F0878E77BF /* CurveFilter.swift */; };
 		870AEFF3EDFD3395C6431FD2 /* pitch_detector.c in Sources */ = {isa = PBXBuildFile; fileRef = E6F7C588808802E6F073004A /* pitch_detector.c */; };
+		B1C4E8A01926D4F0A7C31E55 /* midi_export.c in Sources */ = {isa = PBXBuildFile; fileRef = C2D5F9B12037E501B8D42F66 /* midi_export.c */; };
+		D3E6A0C23148F612C9E53077 /* MidiExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4F7B1D34259A723D0F64188 /* MidiExport.swift */; };
 		A08B795E0208812CFE9222E8 /* MonitorPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15C1FC282269FEFD165C6A99 /* MonitorPalette.swift */; };
 		A493F2F5559AC2157A7556D2 /* PitchEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34906E7282F16F96611F8FF3 /* PitchEngine.swift */; };
 		AA17A945353AA63CF2E48403 /* PitchDetectorApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09D046E9D3B669F2B8521F2C /* PitchDetectorApp.swift */; };
@@ -36,6 +38,9 @@
 		64370A2A4E90DC66BBFDF15F /* PitchDetector-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "PitchDetector-Bridging-Header.h"; sourceTree = "<group>"; };
 		7CB456D44B3D8B2D5AC2FFF6 /* PitchChartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchChartView.swift; sourceTree = "<group>"; };
 		9FBAC1DDFF58B25E88C09950 /* pitch_detector.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = pitch_detector.h; sourceTree = "<group>"; };
+		A0B1C2D3E4F5061728394A5B /* midi_export.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = midi_export.h; sourceTree = "<group>"; };
+		C2D5F9B12037E501B8D42F66 /* midi_export.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = midi_export.c; sourceTree = "<group>"; };
+		E4F7B1D34259A723D0F64188 /* MidiExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MidiExport.swift; sourceTree = "<group>"; };
 		D0B2B453BEB0A95C8BB3C1F8 /* Metronome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Metronome.swift; sourceTree = "<group>"; };
 		D19BABC9B15B30F0878E77BF /* CurveFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurveFilter.swift; sourceTree = "<group>"; };
 		D82D8B7F8CD1FD9E49532404 /* PracticeGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeGuide.swift; sourceTree = "<group>"; };
@@ -47,6 +52,7 @@
 			isa = PBXGroup;
 			children = (
 				9FBAC1DDFF58B25E88C09950 /* pitch_detector.h */,
+				A0B1C2D3E4F5061728394A5B /* midi_export.h */,
 			);
 			path = include;
 			sourceTree = "<group>";
@@ -69,6 +75,7 @@
 				084A952B0461BAC3E1037DA7 /* Info.plist */,
 				14A323CF9370DC3DE6CE55E6 /* KeyTonePlayer.swift */,
 				D0B2B453BEB0A95C8BB3C1F8 /* Metronome.swift */,
+				E4F7B1D34259A723D0F64188 /* MidiExport.swift */,
 				15C1FC282269FEFD165C6A99 /* MonitorPalette.swift */,
 				7CB456D44B3D8B2D5AC2FFF6 /* PitchChartView.swift */,
 				64370A2A4E90DC66BBFDF15F /* PitchDetector-Bridging-Header.h */,
@@ -111,6 +118,7 @@
 			isa = PBXGroup;
 			children = (
 				E6F7C588808802E6F073004A /* pitch_detector.c */,
+				C2D5F9B12037E501B8D42F66 /* midi_export.c */,
 			);
 			path = src;
 			sourceTree = "<group>";
@@ -175,6 +183,7 @@
 				7967E66CA6B68A3D7D1FF4C2 /* CurveFilter.swift in Sources */,
 				40AD2639A725FC36DA099794 /* KeyTonePlayer.swift in Sources */,
 				1078DBE409E883C6E53375E6 /* Metronome.swift in Sources */,
+				D3E6A0C23148F612C9E53077 /* MidiExport.swift in Sources */,
 				A08B795E0208812CFE9222E8 /* MonitorPalette.swift in Sources */,
 				3383347076091EC8DA9138B3 /* PitchChartView.swift in Sources */,
 				AA17A945353AA63CF2E48403 /* PitchDetectorApp.swift in Sources */,
@@ -183,6 +192,7 @@
 				1037D5195505C190FEE28E8D /* PracticeGuide.swift in Sources */,
 				07F6CB8045117F97B45836C3 /* SessionStore.swift in Sources */,
 				870AEFF3EDFD3395C6431FD2 /* pitch_detector.c in Sources */,
+				B1C4E8A01926D4F0A7C31E55 /* midi_export.c in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

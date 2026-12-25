@@ -432,6 +432,10 @@ struct ContentView: View {
                         presentExport(engine.audioFileURL)
                     }
                     .disabled(engine.audioFileURL == nil)
+                    Button("导出 MIDI") {
+                        presentExport(engine.exportMidi())
+                    }
+                    .disabled(!engine.canExportMidi)
                 }
                 Section("练声") {
                     Button("练声模式") {

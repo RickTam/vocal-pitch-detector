@@ -59,6 +59,23 @@ final class PitchEngine: ObservableObject {
     var isSessionActive: Bool { isRecording || isPaused }
     var chartSamples: [PitchSample] { curveFilterEnabled ? filteredSamples : samples }
     var audioFileURL: URL? { audioURL }
+    var canExportMidi: Bool { chartSamples.contains { $0.midi != nil } }
+
+    func exportMidi() -> URL? {
+        guard let data = MidiExport.data(samples: chartSamples, bpm: metronomeBPM, beatsPerBar: beatsPerBar) else {
+            statusText = "还没有可导出的音高"
+            return nil
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("音调仪-旋律.mid")
+        do {
+            try data.write(to: url, options: .atomic)
+            statusText = "已按 \(Int(metronomeBPM)) BPM 生成 MIDI"
+            return url
+        } catch {
+            statusText = "MIDI 导出失败"
+            return nil
+        }
+    }
 
     init() {
         savedTakes = SessionStore.load()
