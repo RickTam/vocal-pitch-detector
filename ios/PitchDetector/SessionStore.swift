@@ -29,6 +29,13 @@ enum SessionStore {
         try? data.write(to: url, options: .atomic)
     }
 
+    static func delete(_ takes: [SavedTake]) {
+        for take in takes {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent("\(take.id.uuidString).json"))
+            try? FileManager.default.removeItem(at: audioURL(for: take))
+        }
+    }
+
     static func writeWav(samples: [Float], sampleRate: Int, to url: URL) throws {
         let dataSize = samples.count * 2
         var data = Data()

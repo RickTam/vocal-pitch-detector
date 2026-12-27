@@ -1,7 +1,13 @@
 package app.vocalpitch.detector
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.net.Uri
 import android.os.Bundle
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -9,8 +15,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -34,13 +43,16 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
 import android.content.Intent
 import androidx.core.content.FileProvider
@@ -57,6 +69,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -108,8 +124,9 @@ class MainActivity : ComponentActivity() {
                     onNew = { viewModel.newTake() },
                     onPlay = viewModel::togglePlayback,
                     onSave = viewModel::saveCurrentTake,
-                    onDemo = viewModel::playDemoPhrase,
                     onOpen = viewModel::open,
+                    onRename = viewModel::renameTake,
+                    onDeleteTakes = viewModel::deleteTakes,
                     onUserMoved = viewModel::userMovedChart,
                     onCurveFilter = viewModel::setCurveFilter,
                     onBeatGrid = viewModel::setBeatGrid,
@@ -118,15 +135,7 @@ class MainActivity : ComponentActivity() {
                     onMetronome = viewModel::toggleMetronome,
                     onKeyboardSize = viewModel::setKeyboardSize,
                     onLockVertical = viewModel::setLockVertical,
-                    onPracticeChange = viewModel::updatePractice,
-                    onShowGuide = viewModel::rebuildPracticeGuide,
-                    onPlayGuide = viewModel::playPracticeGuide,
-                    onPracticeSing = {
-                        viewModel.markPracticeSinging()
-                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    },
                     onImportAudio = viewModel::importAudio,
-                    onImportSong = viewModel::importPracticeSong,
                     onKeyDown = viewModel::playKey,
                     onKeyUp = viewModel::releaseKey,
                     onExportAudio = {
@@ -134,9 +143,7 @@ class MainActivity : ComponentActivity() {
                             shareFile(file, "audio/wav")
                         }
                     },
-                    onExportSong = {
-                        shareFile(viewModel.exportPracticeSong(), "application/json")
-                    },
+                    onOpenVocalFit = { openVocalFit() },
                 )
             }
         }
@@ -151,6 +158,20 @@ class MainActivity : ComponentActivity() {
         }
         startActivity(Intent.createChooser(intent, "导出"))
     }
+
+    private fun openVocalFit() {
+        packageManager.getLaunchIntentForPackage("com.ethantam.vocalfit")?.let {
+            startActivity(it)
+            return
+        }
+        val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.ethantam.vocalfit"))
+        val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.ethantam.vocalfit"))
+        try {
+            startActivity(market)
+        } catch (_: ActivityNotFoundException) {
+            startActivity(web)
+        }
+    }
 }
 
 @Composable
@@ -163,8 +184,9 @@ private fun PitchScreen(
     onNew: () -> Unit,
     onPlay: () -> Unit,
     onSave: () -> Unit,
-    onDemo: () -> Unit,
     onOpen: (SavedTake) -> Unit,
+    onRename: (String, String) -> Unit,
+    onDeleteTakes: (Set<String>) -> Unit,
     onUserMoved: () -> Unit,
     onCurveFilter: (Boolean) -> Unit,
     onBeatGrid: (Boolean) -> Unit,
@@ -173,16 +195,11 @@ private fun PitchScreen(
     onMetronome: () -> Unit,
     onKeyboardSize: (KeyboardSize) -> Unit,
     onLockVertical: (Boolean) -> Unit,
-    onPracticeChange: (Int, PracticePattern, PracticeDirection, SequenceShift, Int) -> Unit,
-    onShowGuide: () -> Unit,
-    onPlayGuide: () -> Unit,
-    onPracticeSing: () -> Unit,
     onImportAudio: (android.net.Uri) -> Unit,
-    onImportSong: (android.net.Uri) -> Unit,
     onKeyDown: (Int) -> Unit,
     onKeyUp: () -> Unit,
     onExportAudio: () -> Unit,
-    onExportSong: () -> Unit,
+    onOpenVocalFit: () -> Unit,
 ) {
     var timeOrigin by remember { mutableDoubleStateOf(0.0) }
     var secondsVisible by remember { mutableDoubleStateOf(8.0) }
@@ -192,15 +209,21 @@ private fun PitchScreen(
     var bottomBarHeight by remember { mutableFloatStateOf(0f) }
     var showArchive by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
-    var showPractice by remember { mutableStateOf(false) }
+    var draggingChart by remember { mutableStateOf(false) }
+    val easedCenter by animateFloatAsState(
+        targetValue = midiCenter.toFloat(),
+        animationSpec = if (draggingChart) {
+            snap()
+        } else {
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 320f)
+        },
+        label = "midiCenter",
+    )
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onImportAudio(uri)
     }
-    val songPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) onImportSong(uri)
-    }
     LaunchedEffect(state.viewportToken) {
-        val pitches = state.guideNotes.map { it.midi.toDouble() } + state.chartSamples.mapNotNull { it.midi }
+        val pitches = state.chartSamples.mapNotNull { it.midi }
         val low = pitches.minOrNull() ?: return@LaunchedEffect
         val high = pitches.maxOrNull() ?: return@LaunchedEffect
         midiCenter = ((low + high) / 2).coerceIn(36.0, 96.0)
@@ -231,7 +254,7 @@ private fun PitchScreen(
             elapsed = state.elapsed,
             timeOrigin = timeOrigin,
             secondsVisible = secondsVisible,
-            midiCenter = midiCenter,
+            midiCenter = easedCenter.toDouble(),
             semitonesVisible = semitonesVisible,
             topInset = safeTop + topBarHeight + with(density) { 10.dp.toPx() },
             bottomInset = safeBottom + bottomBarHeight + with(density) { 10.dp.toPx() },
@@ -240,7 +263,6 @@ private fun PitchScreen(
             beatGridEnabled = state.beatGridEnabled,
             metronomeBPM = state.metronomeBPM,
             beatsPerBar = state.beatsPerBar,
-            guideNotes = state.guideNotes,
             onViewportChange = { origin, seconds, midi, semitones ->
                 onUserMoved()
                 timeOrigin = origin
@@ -250,6 +272,7 @@ private fun PitchScreen(
             },
             onKeyDown = onKeyDown,
             onKeyUp = onKeyUp,
+            onDragActive = { draggingChart = it },
             modifier = Modifier.fillMaxSize(),
         )
         Column(
@@ -289,9 +312,6 @@ private fun PitchScreen(
                 Text(state.rangeText, style = MaterialTheme.typography.labelSmall)
                 IconButton(onClick = { showTools = true }) {
                     Icon(Icons.Filled.Tune, contentDescription = "设置")
-                }
-                IconButton(onClick = onDemo, enabled = !state.recording && !state.paused) {
-                    Icon(Icons.Filled.GraphicEq, contentDescription = "示例")
                 }
             }
             Box(modifier = Modifier.weight(1f))
@@ -370,27 +390,92 @@ private fun PitchScreen(
     }
 
     if (showArchive) {
+        var selecting by remember { mutableStateOf(false) }
+        var selected by remember { mutableStateOf(setOf<String>()) }
+        var renaming by remember { mutableStateOf<SavedTake?>(null) }
+        var renameText by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showArchive = false },
-            title = { Text("练声记录") },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("录音记录", modifier = Modifier.weight(1f))
+                    TextButton(
+                        onClick = {
+                            selecting = !selecting
+                            selected = emptySet()
+                        },
+                        enabled = state.savedTakes.isNotEmpty() || selecting,
+                    ) { Text(if (selecting) "完成" else "选择") }
+                }
+            },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     if (state.savedTakes.isEmpty()) {
-                        Text("还没有保存的练声")
+                        Text("还没有保存的录音")
                     } else {
                         state.savedTakes.forEach { take ->
-                            TextButton(onClick = {
-                                onOpen(take)
-                                showArchive = false
-                            }) { Text(take.title) }
+                            ArchiveRow(
+                                title = take.title,
+                                selecting = selecting,
+                                selected = take.id in selected,
+                                onOpen = {
+                                    onOpen(take)
+                                    showArchive = false
+                                },
+                                onToggle = {
+                                    selected = if (take.id in selected) selected - take.id else selected + take.id
+                                },
+                                onDelete = { onDeleteTakes(setOf(take.id)) },
+                                onRename = {
+                                    renameText = take.title
+                                    renaming = take
+                                },
+                            )
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showArchive = false }) { Text("关闭") }
+                if (selecting) {
+                    TextButton(
+                        onClick = {
+                            onDeleteTakes(selected)
+                            selected = emptySet()
+                        },
+                        enabled = selected.isNotEmpty(),
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = Color(0xFFD92D20),
+                            disabledContentColor = Color(0xFFD92D20).copy(alpha = 0.35f),
+                        ),
+                    ) { Text("删除") }
+                } else {
+                    TextButton(onClick = { showArchive = false }) { Text("关闭") }
+                }
             },
         )
+        renaming?.let { take ->
+            AlertDialog(
+                onDismissRequest = { renaming = null },
+                title = { Text("重命名") },
+                text = {
+                    OutlinedTextField(
+                        value = renameText,
+                        onValueChange = { renameText = it },
+                        singleLine = true,
+                        label = { Text("名称") },
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onRename(take.id, renameText)
+                        renaming = null
+                    }) { Text("完成") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { renaming = null }) { Text("取消") }
+                },
+            )
+        }
     }
 
     if (showTools) {
@@ -437,15 +522,10 @@ private fun PitchScreen(
                         audioPicker.launch(arrayOf("audio/*"))
                     }) { Text("导入音频并识别音高") }
                     TextButton(onClick = onExportAudio) { Text("导出当前音频") }
-                    TextButton(onClick = {
+                    VocalFitGuide(dark = dark, onOpen = {
                         showTools = false
-                        showPractice = true
-                    }) { Text("练声模式") }
-                    TextButton(onClick = {
-                        showTools = false
-                        songPicker.launch(arrayOf("application/json"))
-                    }) { Text("导入练声曲") }
-                    TextButton(onClick = onExportSong) { Text("导出练声曲") }
+                        onOpenVocalFit()
+                    })
                 }
             },
             confirmButton = {
@@ -453,72 +533,121 @@ private fun PitchScreen(
             },
         )
     }
+}
 
-    if (showPractice) {
-        AlertDialog(
-            onDismissRequest = { showPractice = false },
-            title = { Text("练声") },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text("音型 ${state.practicePattern.title}")
-                    Row {
-                        PracticePattern.entries.forEach { pattern ->
-                            TextButton(onClick = {
-                                onPracticeChange(state.practiceStartMidi, pattern, state.practiceDirection, state.sequenceShift, state.practiceRepeats)
-                            }) { Text(pattern.title) }
-                        }
-                    }
-                    Text("方向 ${state.practiceDirection.title}")
-                    Row {
-                        PracticeDirection.entries.forEach { direction ->
-                            TextButton(onClick = {
-                                onPracticeChange(state.practiceStartMidi, state.practicePattern, direction, state.sequenceShift, state.practiceRepeats)
-                            }) { Text(direction.title) }
-                        }
-                    }
-                    Text("模进 ${state.sequenceShift.title}")
-                    Row {
-                        SequenceShift.entries.forEach { shift ->
-                            TextButton(onClick = {
-                                onPracticeChange(state.practiceStartMidi, state.practicePattern, state.practiceDirection, shift, state.practiceRepeats)
-                            }) { Text(shift.title) }
-                        }
-                    }
-                    Text("起始音 ${PitchMath.noteName(state.practiceStartMidi.toDouble())}")
-                    Row {
-                        TextButton(onClick = {
-                            onPracticeChange((state.practiceStartMidi - 1).coerceAtLeast(48), state.practicePattern, state.practiceDirection, state.sequenceShift, state.practiceRepeats)
-                        }) { Text("−") }
-                        TextButton(onClick = {
-                            onPracticeChange((state.practiceStartMidi + 1).coerceAtMost(72), state.practicePattern, state.practiceDirection, state.sequenceShift, state.practiceRepeats)
-                        }) { Text("+") }
-                    }
-                    Text("模进次数 ${state.practiceRepeats}")
-                    Row {
-                        TextButton(onClick = {
-                            onPracticeChange(state.practiceStartMidi, state.practicePattern, state.practiceDirection, state.sequenceShift, (state.practiceRepeats - 1).coerceAtLeast(1))
-                        }) { Text("−") }
-                        TextButton(onClick = {
-                            onPracticeChange(state.practiceStartMidi, state.practicePattern, state.practiceDirection, state.sequenceShift, (state.practiceRepeats + 1).coerceAtMost(8))
-                        }) { Text("+") }
-                    }
-                    TextButton(onClick = {
-                        onShowGuide()
-                        showPractice = false
-                    }) { Text("显示参考") }
-                    TextButton(onClick = {
-                        onPlayGuide()
-                        showPractice = false
-                    }) { Text("播放参考") }
-                    TextButton(onClick = {
-                        onPracticeSing()
-                        showPractice = false
-                    }) { Text("开始跟唱") }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showPractice = false }) { Text("关闭") }
-            },
+@Composable
+private fun ArchiveRow(
+    title: String,
+    selecting: Boolean,
+    selected: Boolean,
+    onOpen: () -> Unit,
+    onToggle: () -> Unit,
+    onDelete: () -> Unit,
+    onRename: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .pointerInput(selecting) {
+                    detectTapGestures(
+                        onTap = { if (selecting) onToggle() else onOpen() },
+                        onLongPress = { menu = true },
+                    )
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selecting) {
+                Checkbox(checked = selected, onCheckedChange = { checked ->
+                    if (checked != selected) onToggle()
+                })
+            }
+            Text(
+                title,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 12.dp),
+            )
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("重命名") },
+                onClick = {
+                    menu = false
+                    onRename()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("删除", color = Color(0xFFD92D20)) },
+                onClick = {
+                    menu = false
+                    onDelete()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun VocalFitGuide(dark: Boolean, onOpen: () -> Unit) {
+    val card = if (dark) Color(0xFF171717) else Color(0xFFF0F0F0)
+    val title = if (dark) Color.White else Color(0xFF111111)
+    val slogan = if (dark) Color(0xFFE4E4E4) else Color(0xFF3A3A3A)
+    val note = Color(0xFF8A8A8A)
+    val button = if (dark) Color.White else Color(0xFF171717)
+    val buttonInk = if (dark) Color(0xFF111111) else Color.White
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(card)
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 18.dp, vertical = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.vocalfit_icon),
+            contentDescription = "VocalFit",
+            modifier = Modifier
+                .size(120.dp)
+                .clip(RoundedCornerShape(28.dp)),
+        )
+        Text(
+            "VocalFit",
+            color = title,
+            fontSize = 32.sp,
+            fontWeight = FontWeight.Black,
+            modifier = Modifier.padding(top = 16.dp),
+        )
+        Text(
+            "让学唱歌更简单",
+            color = slogan,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Text(
+            "按你的音域安排，打开就能唱。",
+            color = note,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        Text(
+            "打开 VocalFit",
+            color = buttonInk,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .padding(top = 18.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(button)
+                .padding(vertical = 14.dp),
         )
     }
 }

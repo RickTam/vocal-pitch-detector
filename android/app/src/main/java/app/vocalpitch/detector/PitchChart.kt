@@ -57,10 +57,10 @@ fun PitchChart(
     beatGridEnabled: Boolean = false,
     metronomeBPM: Double = 80.0,
     beatsPerBar: Int = 4,
-    guideNotes: List<GuideNote> = emptyList(),
     onViewportChange: (timeOrigin: Double, secondsVisible: Double, midiCenter: Double, semitonesVisible: Double) -> Unit,
     onKeyDown: (Int) -> Unit = {},
     onKeyUp: () -> Unit = {},
+    onDragActive: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val textMeasurer = rememberTextMeasurer()
@@ -76,12 +76,12 @@ fun PitchChart(
     val latestLockVertical by rememberUpdatedState(lockVertical)
     val latestKeyDown by rememberUpdatedState(onKeyDown)
     val latestKeyUp by rememberUpdatedState(onKeyUp)
+    val latestDragActive by rememberUpdatedState(onDragActive)
     val latestViewportChange by rememberUpdatedState(onViewportChange)
     val latestKeyboardWidthDp by rememberUpdatedState(keyboardWidthDp)
     val gridColor = MaterialTheme.colorScheme.onSurface
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val curveColor = MaterialTheme.colorScheme.primary
-    val labelStyle = TextStyle(color = labelColor, fontSize = 11.sp)
 
     Canvas(
         modifier = modifier
@@ -89,7 +89,8 @@ fun PitchChart(
             .background(MaterialTheme.colorScheme.background)
             .pointerInput(Unit) {
                 fun scaledKeyboardWidthPx(): Float {
-                    val widthDp = KeyboardSize.scaledWidthDp(latestKeyboardWidthDp, latestSemitones)
+                    val screenDp = with(density) { size.width.toDp().value }
+                    val widthDp = KeyboardSize.scaledWidthDp(latestKeyboardWidthDp, latestSemitones, screenDp)
                     return with(density) { widthDp.dp.toPx() }
                 }
                 fun keyboardHitWidthPx(): Float = max(scaledKeyboardWidthPx(), with(density) { 36.dp.toPx() })
@@ -123,6 +124,7 @@ fun PitchChart(
                         pressedMidi = null
                         latestKeyUp()
                     } else {
+                        latestDragActive(true)
                         var origin = latestOrigin
                         var seconds = latestSeconds
                         var midi = latestMidiCenter
@@ -132,7 +134,7 @@ fun PitchChart(
                             val zoom = event.calculateZoom()
                             val pan = event.calculatePan()
                             if (pan != Offset.Zero || zoom != 1f) {
-                                val plotWidth = max(1f, size.width - scaledKeyboardWidthPx() - 6.dp.toPx() - 8.dp.toPx())
+                                val plotWidth = max(1f, size.width - scaledKeyboardWidthPx() - 8.dp.toPx())
                                 val plotHeight = max(1f, size.height - latestTopInset - latestBottomInset)
                                 origin = (origin - pan.x / plotWidth * seconds).coerceAtLeast(0.0)
                                 if (!latestLockVertical) {
@@ -148,12 +150,16 @@ fun PitchChart(
                                 if (change.positionChanged()) change.consume()
                             }
                         } while (event.changes.any { it.pressed })
+                        latestDragActive(false)
                     }
                 }
             },
     ) {
-        val keyboardWidth = KeyboardSize.scaledWidthDp(keyboardWidthDp, semitonesVisible).dp.toPx()
-        val plotLeft = keyboardWidth + 6.dp.toPx()
+        val screenWidthDp = size.width / density.density
+        val axisScale = KeyboardSize.deviceScale(screenWidthDp)
+        val labelStyle = TextStyle(color = labelColor, fontSize = (11f * axisScale).coerceIn(11f, 16f).sp)
+        val keyboardWidth = KeyboardSize.scaledWidthDp(keyboardWidthDp, semitonesVisible, screenWidthDp).dp.toPx()
+        val plotLeft = keyboardWidth
         val plotTop = topInset
         val plotWidth = size.width - plotLeft - 8.dp.toPx()
         val plotHeight = max(1f, size.height - topInset - bottomInset)
@@ -296,18 +302,6 @@ fun PitchChart(
                     )
                 }
             }
-        }
-
-        guideNotes.forEach { note ->
-            val left = x(note.start)
-            val right = x(note.start + note.duration)
-            val yy = y(note.midi.toDouble())
-            drawRoundRect(
-                color = curveColor.copy(alpha = 0.22f),
-                topLeft = Offset(left, yy - 3.5.dp.toPx()),
-                size = Size(max(2f, right - left), 7.dp.toPx()),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-            )
         }
 
         val path = Path()
@@ -462,7 +456,7 @@ private fun DrawScope.drawNoteLabel(
 
     val isC = ((midi % 12) + 12) % 12 == 0
     val name = PitchMath.noteName(midi.toDouble())
-    val preferred = minOf(10.5.sp.toPx(), minOf(rowHeight * 0.36f, keyboardWidth * if (black) 0.25f else 0.27f))
+    val preferred = minOf(rowHeight * 0.35f, maxWidth * 0.9f)
     val minimumPx = 8.sp.toPx()
     var labelPx = max(preferred, minimumPx)
     var style = labelStyle.copy(

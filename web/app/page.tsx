@@ -16,12 +16,17 @@ const features = [
     body: "停下以后可以播放回看。曲线能左右上下拖动，也能双指缩放，缩小后时间刻度会自动合并。",
   },
   {
-    title: "练声和节拍",
-    body: "可以开节拍器、看横轴节拍刻度，也可以按音型、上行下行和半音模进来练，并对照参考音高。",
+    title: "节拍",
+    body: "可以开节拍器，也可以在横轴上看节拍刻度。",
+  },
+  {
+    title: "练声",
+    body: "每日练声在 VocalFit。练习按你的音域安排，打开就能唱。音调仪继续用来看这一句准不准。",
+    href: "https://vocalfit.app/",
   },
   {
     title: "导入和保存",
-    body: "可以导入音频识别音高，导出当前录音，也可以保存练声记录，之后再打开。",
+    body: "可以导入音频识别音高，导出当前录音，也可以保存录音记录，之后再打开。",
   },
   {
     title: "曲线滤波",
@@ -64,7 +69,15 @@ export default function HomePage() {
           {features.map((feature) => (
             <article key={feature.title}>
               <h3>{feature.title}</h3>
-              <p>{feature.body}</p>
+              <p>
+                {feature.body}
+                {"href" in feature ? (
+                  <>
+                    {" "}
+                    <a href={feature.href}>打开 VocalFit</a>
+                  </>
+                ) : null}
+              </p>
             </article>
           ))}
         </div>
@@ -74,7 +87,7 @@ export default function HomePage() {
         <div>
           <h2>声音留在你这边</h2>
           <p>
-            麦克风只用于检测音高和保存你主动录下的内容。练声记录、导入的音频和设置都保存在设备本地。音调仪不要求注册账号，也不会把录音上传到我们的服务器。
+            麦克风只用于检测音高和保存你主动录下的内容。录音记录、导入的音频和设置都保存在设备本地。音调仪不要求注册账号，也不会把录音上传到我们的服务器。
           </p>
         </div>
         <div>

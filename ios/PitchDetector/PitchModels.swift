@@ -1,5 +1,10 @@
 import Foundation
 
+enum AppName {
+    static let display = "唱歌音调仪-音准检测"
+    static let english = "Vocal Pitch Detector"
+}
+
 struct PitchSample: Identifiable, Codable, Equatable {
     var id = UUID()
     var time: Double
@@ -34,5 +39,37 @@ enum PitchMath {
 
     static func cents(midi: Double) -> Double {
         (midi - midi.rounded()) * 100.0
+    }
+}
+
+enum KeyboardSize: String, CaseIterable, Identifiable {
+    case small, medium, large
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .small: "小"
+        case .medium: "中"
+        case .large: "大"
+        }
+    }
+    var width: Double {
+        switch self {
+        case .small: 36
+        case .medium: 46
+        case .large: 60
+        }
+    }
+
+    static let referenceSemitones = 24.0
+
+    static func deviceScale(screenWidth: Double) -> Double {
+        min(1.9, max(0.92, pow(screenWidth / 402.0, 0.62)))
+    }
+
+    static func scaledWidth(base: Double, semitonesVisible: Double, screenWidth: Double) -> Double {
+        let span = min(48, max(8, semitonesVisible))
+        let zoom = referenceSemitones / span
+        let device = deviceScale(screenWidth: screenWidth)
+        return min(88 * device, max(28, base * zoom * device))
     }
 }

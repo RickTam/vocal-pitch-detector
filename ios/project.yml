@@ -17,7 +17,7 @@ targets:
       - path: ../core/include/pitch_detector.h
         headerVisibility: project
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: app.vocalpitch.detector
+      PRODUCT_BUNDLE_IDENTIFIER: com.ethantam.vocalpitchdetector
       PRODUCT_NAME: PitchDetector
       INFOPLIST_FILE: PitchDetector/Info.plist
       GENERATE_INFOPLIST_FILE: NO
@@ -30,7 +30,9 @@ targets:
     info:
       path: PitchDetector/Info.plist
       properties:
+        CFBundleDisplayName: 唱歌音调仪-音准检测
         NSMicrophoneUsageDescription: 需要使用麦克风来检测唱歌的音高。
+        UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown

@@ -20,34 +20,83 @@ struct PitchChartView: View {
     var beatGridEnabled = false
     var metronomeBPM = 80.0
     var beatsPerBar = 4
-    var guideNotes: [GuideNote] = []
     var onUserMoved: () -> Void
     var onKeyDown: (Int) -> Void = { _ in }
     var onKeyUp: () -> Void = {}
     @State private var lastDrag = CGSize.zero
     @State private var lastScale = 1.0
     @State private var keyboardGesture = false
+    @State private var trackingDrag = false
+    @State private var shownCenter = 64.0
+    @State private var lastEaseTime: Date?
     @State private var pressedMidi: Int?
     @State private var keyHaptic = UIImpactFeedbackGenerator(style: .rigid)
-    private var scaledKeyboardWidth: CGFloat {
-        CGFloat(KeyboardSize.scaledWidth(base: Double(keyboardWidth), semitonesVisible: semitonesVisible))
-    }
-    private var keyboardHitWidth: CGFloat { max(scaledKeyboardWidth, 36) }
     private var keyboardOriginX: CGFloat { CGFloat(leadingInset) }
-    private var plotLeading: CGFloat { keyboardOriginX + scaledKeyboardWidth + 6 }
+
+    private func keyboardBreadth(_ viewWidth: CGFloat) -> CGFloat {
+        CGFloat(KeyboardSize.scaledWidth(
+            base: Double(keyboardWidth),
+            semitonesVisible: semitonesVisible,
+            screenWidth: Double(viewWidth)
+        ))
+    }
+
+    private func plotLeading(_ viewWidth: CGFloat) -> CGFloat {
+        keyboardOriginX + keyboardBreadth(viewWidth)
+    }
+
+    private func axisFontSize(_ viewWidth: CGFloat) -> CGFloat {
+        let scale = KeyboardSize.deviceScale(screenWidth: Double(viewWidth))
+        return min(16, max(11, 11 * scale))
+    }
     private var plotTrailing: CGFloat { CGFloat(trailingInset) + 8 }
 
     var body: some View {
         GeometryReader { proxy in
-            Canvas { context, size in
-                draw(context: context, size: size)
+            let easing = !trackingDrag && abs(shownCenter - midiCenter) > 0.02
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !easing)) { timeline in
+                Canvas { context, size in
+                    draw(context: context, size: size)
+                }
+                .background(MonitorPalette.canvas(scheme))
+                .gesture(dragGesture(in: proxy.size))
+                .simultaneousGesture(zoomGesture)
+                .onChange(of: timeline.date) { _, date in
+                    easeCenter(at: date)
+                }
             }
-            .background(MonitorPalette.canvas(scheme))
-            .gesture(dragGesture(in: proxy.size))
-            .simultaneousGesture(zoomGesture)
-            .onAppear { keyHaptic.prepare() }
+            .onAppear {
+                keyHaptic.prepare()
+                shownCenter = midiCenter
+            }
+            .onChange(of: midiCenter) { _, newValue in
+                guard trackingDrag else {
+                    lastEaseTime = nil
+                    return
+                }
+                shownCenter = newValue
+                lastEaseTime = nil
+            }
             .onDisappear { releasePressedKey() }
         }
+    }
+
+    private func easeCenter(at date: Date) {
+        guard !trackingDrag else { return }
+        let delta = midiCenter - shownCenter
+        guard abs(delta) >= 0.02 else {
+            if shownCenter != midiCenter { shownCenter = midiCenter }
+            lastEaseTime = nil
+            return
+        }
+        let previous = lastEaseTime ?? date
+        lastEaseTime = date
+        let dt = min(0.05, date.timeIntervalSince(previous))
+        guard dt > 0 else { return }
+        let distance = abs(delta)
+        let settleBand = 2.2
+        let tau = distance > settleBand ? 0.11 : 0.11 + (settleBand - distance) / settleBand * 0.4
+        shownCenter += delta * (1 - exp(-dt / tau))
     }
 
     private var visibleOrigin: Double {
@@ -58,14 +107,16 @@ struct PitchChartView: View {
     }
 
     private func draw(context: GraphicsContext, size: CGSize) {
+        let leading = plotLeading(size.width)
+        let axisFont = axisFontSize(size.width)
         let plot = CGRect(
-            x: plotLeading,
+            x: leading,
             y: topInset,
-            width: max(1, size.width - plotLeading - plotTrailing),
+            width: max(1, size.width - leading - plotTrailing),
             height: max(1, size.height - topInset - bottomInset)
         )
-        let midiTop = midiCenter + semitonesVisible / 2
-        let midiBottom = midiCenter - semitonesVisible / 2
+        let midiTop = shownCenter + semitonesVisible / 2
+        let midiBottom = shownCenter - semitonesVisible / 2
         let origin = visibleOrigin
 
         func y(for midi: Double) -> CGFloat {
@@ -85,6 +136,7 @@ struct PitchChartView: View {
                 context: context,
                 plot: plot,
                 canvasHeight: size.height,
+                viewWidth: size.width,
                 firstMidi: firstMidi,
                 lastMidi: lastMidi,
                 rowHeight: rowHeight,
@@ -122,8 +174,8 @@ struct PitchChartView: View {
                     if index % labelStride == 0, xx >= plot.minX + 16 && xx <= plot.maxX - 8 {
                         let beatInBar = index % beats + 1
                         context.draw(
-                            Text("\(beatInBar)").font(.caption2).foregroundStyle(MonitorPalette.muted(scheme)),
-                            at: CGPoint(x: xx, y: plot.maxY - 12)
+                            Text("\(beatInBar)").font(.system(size: axisFont)).foregroundStyle(MonitorPalette.muted(scheme)),
+                            at: CGPoint(x: xx, y: plot.maxY - axisFont)
                         )
                     }
                 }
@@ -132,7 +184,7 @@ struct PitchChartView: View {
             let firstSecond = Int(floor(origin))
             let lastSecond = Int(ceil(origin + secondsVisible))
             let widest = context.resolve(
-                Text("\(max(lastSecond, 0))s").font(.caption2).foregroundStyle(MonitorPalette.muted(scheme))
+                Text("\(max(lastSecond, 0))s").font(.system(size: axisFont)).foregroundStyle(MonitorPalette.muted(scheme))
             )
             let minSpacing = widest.measure(in: CGSize(width: 80, height: 20)).width + 12
             let pixelsPerSecond = plot.width / CGFloat(max(secondsVisible, 0.001))
@@ -146,20 +198,12 @@ struct PitchChartView: View {
                     context.stroke(line, with: .color(MonitorPalette.ink(scheme).opacity(0.08)), lineWidth: 0.5)
                     if second % step == 0, xx >= plot.minX + 16 && xx <= plot.maxX - 8 {
                         context.draw(
-                            Text("\(second)s").font(.caption2).foregroundStyle(MonitorPalette.muted(scheme)),
-                            at: CGPoint(x: xx, y: plot.maxY - 12)
+                            Text("\(second)s").font(.system(size: axisFont)).foregroundStyle(MonitorPalette.muted(scheme)),
+                            at: CGPoint(x: xx, y: plot.maxY - axisFont)
                         )
                     }
                 }
             }
-        }
-
-        for note in guideNotes {
-            let left = x(for: note.start)
-            let right = x(for: note.start + note.duration)
-            let yy = y(for: Double(note.midi))
-            let rect = CGRect(x: left, y: yy - 3.5, width: max(2, right - left), height: 7)
-            context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(MonitorPalette.curve(scheme).opacity(0.22)))
         }
 
         var path = Path()
@@ -198,13 +242,14 @@ struct PitchChartView: View {
         context: GraphicsContext,
         plot: CGRect,
         canvasHeight: CGFloat,
+        viewWidth: CGFloat,
         firstMidi: Int,
         lastMidi: Int,
         rowHeight: CGFloat,
         y: (Double) -> CGFloat
     ) {
         var clipped = context
-        let width = scaledKeyboardWidth
+        let width = keyboardBreadth(viewWidth)
         clipped.translateBy(x: keyboardOriginX, y: 0)
         clipped.clip(to: Path(CGRect(x: 0, y: 0, width: width, height: canvasHeight)))
         clipped.fill(
@@ -216,10 +261,10 @@ struct PitchChartView: View {
         let drawFirst = firstMidi - 2
         let drawLast = lastMidi + 2
         for midi in drawFirst...drawLast where !PitchMath.isBlackKey(midi: midi) {
-            drawWhiteKey(context: clipped, midi: midi, rowHeight: rowHeight, pitchY: y, canvasHeight: canvasHeight, highlighted: highlight == midi, detailed: detailed)
+            drawWhiteKey(context: clipped, midi: midi, rowHeight: rowHeight, keyboardWidth: width, pitchY: y, canvasHeight: canvasHeight, highlighted: highlight == midi, detailed: detailed)
         }
         for midi in drawFirst...drawLast where PitchMath.isBlackKey(midi: midi) {
-            drawBlackKey(context: clipped, midi: midi, rowHeight: rowHeight, pitchY: y, canvasHeight: canvasHeight, highlighted: highlight == midi, detailed: detailed)
+            drawBlackKey(context: clipped, midi: midi, rowHeight: rowHeight, keyboardWidth: width, pitchY: y, canvasHeight: canvasHeight, highlighted: highlight == midi, detailed: detailed)
         }
         for midi in drawFirst...drawLast {
             drawNoteLabel(
@@ -241,6 +286,7 @@ struct PitchChartView: View {
         context: GraphicsContext,
         midi: Int,
         rowHeight: CGFloat,
+        keyboardWidth: CGFloat,
         pitchY: (Double) -> CGFloat,
         canvasHeight: CGFloat,
         highlighted: Bool,
@@ -251,7 +297,7 @@ struct PitchChartView: View {
         let top = span.top + gap
         let bottom = span.bottom - gap
         guard bottom - top >= 1, bottom >= 0, top <= canvasHeight else { return }
-        let key = CGRect(x: 0, y: top, width: scaledKeyboardWidth - 0.5, height: bottom - top)
+        let key = CGRect(x: 0, y: top, width: keyboardWidth - 0.5, height: bottom - top)
         let radius = detailed ? min(1.2, key.height * 0.08) : 0
         let path = keyPath(key, radius: radius)
         context.fill(
@@ -279,6 +325,7 @@ struct PitchChartView: View {
         context: GraphicsContext,
         midi: Int,
         rowHeight: CGFloat,
+        keyboardWidth: CGFloat,
         pitchY: (Double) -> CGFloat,
         canvasHeight: CGFloat,
         highlighted: Bool,
@@ -289,7 +336,7 @@ struct PitchChartView: View {
         let key = CGRect(
             x: 0,
             y: yy - height / 2,
-            width: scaledKeyboardWidth * 0.74,
+            width: keyboardWidth * 0.74,
             height: height
         )
         guard key.maxY >= 0, key.minY <= canvasHeight else { return }
@@ -331,7 +378,7 @@ struct PitchChartView: View {
         let isC = ((midi % 12) + 12) % 12 == 0
         let name = PitchMath.noteName(midi: Double(midi))
         let labelColor = black ? Color.white.opacity(0.94) : MonitorPalette.ink(.light).opacity(0.8)
-        let preferred = min(10.5, min(rowHeight * 0.36, black ? width * 0.25 : width * 0.27))
+        let preferred = min(rowHeight * 0.35, maxWidth * 0.9)
         let minimumSize: CGFloat = 8
         let weight: Font.Weight = isC ? .semibold : .regular
         var fontSize = max(preferred, minimumSize)
@@ -342,7 +389,7 @@ struct PitchChartView: View {
                     .font(.system(size: size, weight: weight))
                     .foregroundStyle(labelColor)
             )
-            return (resolved, resolved.measure(in: CGSize(width: 80, height: 24)))
+            return (resolved, resolved.measure(in: CGSize(width: 180, height: 80)))
         }
 
         var (resolved, textSize) = resolvedLabel(fontSize)
@@ -441,13 +488,15 @@ struct PitchChartView: View {
     private func dragGesture(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                if keyboardGesture || (value.startLocation.x >= keyboardOriginX && value.startLocation.x <= keyboardOriginX + keyboardHitWidth) {
+                let hitWidth = max(keyboardBreadth(size.width), 36)
+                if keyboardGesture || (value.startLocation.x >= keyboardOriginX && value.startLocation.x <= keyboardOriginX + hitWidth) {
                     keyboardGesture = true
                     pressKey(at: value.location.y, in: size)
                     return
                 }
+                trackingDrag = true
                 onUserMoved()
-                let plotWidth = max(1, size.width - plotLeading - plotTrailing)
+                let plotWidth = max(1, size.width - plotLeading(size.width) - plotTrailing)
                 let plotHeight = max(1, size.height - topInset - bottomInset)
                 let dx = value.translation.width - lastDrag.width
                 let dy = value.translation.height - lastDrag.height
@@ -460,6 +509,7 @@ struct PitchChartView: View {
                 lastDrag = value.translation
             }
             .onEnded { _ in
+                trackingDrag = false
                 lastDrag = .zero
                 if keyboardGesture {
                     releasePressedKey()
@@ -470,7 +520,7 @@ struct PitchChartView: View {
 
     private func pressKey(at y: CGFloat, in size: CGSize) {
         let plotHeight = max(1, size.height - topInset - bottomInset)
-        let midiTop = midiCenter + semitonesVisible / 2
+        let midiTop = shownCenter + semitonesVisible / 2
         let midi = midiTop - Double((y - topInset) / plotHeight) * semitonesVisible
         let key = min(96, max(24, Int(midi.rounded())))
         guard pressedMidi != key else { return }

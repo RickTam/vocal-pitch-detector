@@ -28,6 +28,13 @@ class SessionStore(context: Context) {
         File(directory, "${take.id}.json").writeText(encode(take).toString())
     }
 
+    fun delete(takes: List<SavedTake>) {
+        takes.forEach { take ->
+            File(directory, "${take.id}.json").delete()
+            audioFile(take).delete()
+        }
+    }
+
     fun writeWav(samples: FloatArray, sampleRate: Int, file: File) {
         val dataSize = samples.size * 2
         FileOutputStream(file).use { output ->

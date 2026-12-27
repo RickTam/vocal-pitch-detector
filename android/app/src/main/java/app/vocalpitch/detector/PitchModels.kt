@@ -1,6 +1,7 @@
 package app.vocalpitch.detector
 
 import kotlin.math.log2
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 data class PitchSample(
@@ -31,4 +32,27 @@ object PitchMath {
     fun isBlackKey(midi: Int): Boolean = ((midi % 12) + 12) % 12 in setOf(1, 3, 6, 8, 10)
 
     fun cents(midi: Double): Double = (midi - midi.roundToInt()) * 100.0
+}
+
+enum class KeyboardSize(val title: String, val widthDp: Int) {
+    Small("小", 36),
+    Medium("中", 46),
+    Large("大", 60),
+    ;
+
+    companion object {
+        const val ReferenceSemitones = 24.0
+
+        fun deviceScale(screenWidthDp: Float): Float {
+            val ratio = (screenWidthDp / 402f).toDouble()
+            return ratio.pow(0.62).toFloat().coerceIn(0.92f, 1.9f)
+        }
+
+        fun scaledWidthDp(baseDp: Int, semitonesVisible: Double, screenWidthDp: Float): Float {
+            val span = semitonesVisible.coerceIn(8.0, 48.0)
+            val zoom = (ReferenceSemitones / span).toFloat()
+            val device = deviceScale(screenWidthDp)
+            return (baseDp * zoom * device).coerceIn(28f, 88f * device)
+        }
+    }
 }

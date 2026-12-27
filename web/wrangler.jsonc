@@ -1,7 +1,14 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "vocal-pitch-detector-web",
+  "account_id": "669495ca335bb616dd785ecf91df0301",
   "main": ".open-next/worker.js",
+  "routes": [
+    {
+      "pattern": "vocalpitchdetector.vocalfit.app",
+      "custom_domain": true
+    }
+  ],
   "compatibility_date": "2026-12-24",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {

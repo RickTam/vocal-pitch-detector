@@ -27,33 +27,21 @@ final class PitchEngine: ObservableObject {
     @Published var beatFlash = false
     @Published var keyboardSize = KeyboardSize(rawValue: UserDefaults.standard.string(forKey: "keyboardSize") ?? "") ?? .small
     @Published var lockVertical = UserDefaults.standard.bool(forKey: "lockVertical")
-    @Published var guideNotes: [GuideNote] = []
-    @Published var practiceStartMidi = 60
-    @Published var practicePattern = PracticePattern.scale
-    @Published var practiceDirection = PracticeDirection.both
-    @Published var sequenceShift = SequenceShift.up
-    @Published var practiceRepeats = 3
     @Published var filteredSamples: [PitchSample] = []
 
     private let audioEngine = AVAudioEngine()
     private var player: AVAudioPlayer?
     private var detector: OpaquePointer?
-    private var demoTimer: Timer?
     private var playTimer: Timer?
     private var pcm: [Float] = []
     private var sampleRate: Double = 48_000
     private var sampleCursor = 0
-    private var demoTime: Double = 0
     private var audioURL: URL?
     private var lastVoicedMidi: Double?
     private var playbackStartedAt: Date?
-    private var demoPhase: Double = 0
-    private var demoActive = false
     private var tapInstalled = false
     private let metronome = Metronome()
     private let keyTone = KeyTonePlayer()
-    private var guidePlayer: AVAudioPlayer?
-    private var pendingGuide: [GuideNote] = []
     private var pressedKey: Int?
 
     var isSessionActive: Bool { isRecording || isPaused }
@@ -66,7 +54,7 @@ final class PitchEngine: ObservableObject {
             statusText = "还没有可导出的音高"
             return nil
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("音调仪-旋律.mid")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(AppName.display)-旋律.mid")
         do {
             try data.write(to: url, options: .atomic)
             statusText = "已按 \(Int(metronomeBPM)) BPM 生成 MIDI"
@@ -105,18 +93,11 @@ final class PitchEngine: ObservableObject {
         stopRecording()
     }
 
-    func newTake(clearGuide: Bool = true) {
+    func newTake() {
         stopPlayback()
         stopCapture()
         samples = []
         filteredSamples = []
-        if !pendingGuide.isEmpty {
-            guideNotes = pendingGuide
-            pendingGuide = []
-        } else if clearGuide {
-            guideNotes = []
-        }
-        guidePlayer?.stop()
         pcm = []
         sampleCursor = 0
         elapsed = 0
@@ -128,29 +109,13 @@ final class PitchEngine: ObservableObject {
         audioURL = nil
         followLive = true
         isPaused = false
-        demoActive = false
         lastVoicedMidi = nil
         midiCenter = 64
         semitonesVisible = 24
     }
 
-    func playDemoPhrase() {
-        newTake(clearGuide: true)
-        ensureDetector(sampleRate: 48_000)
-        sampleRate = 48_000
-        isRecording = true
-        isPaused = false
-        demoActive = true
-        statusText = "正在生成示例唱段"
-        demoTime = 0
-        demoPhase = 0
-        startDemoTimer()
-    }
-
     func pauseSession() {
         guard isRecording else { return }
-        demoTimer?.invalidate()
-        demoTimer = nil
         if audioEngine.isRunning {
             audioEngine.pause()
         }
@@ -163,13 +128,6 @@ final class PitchEngine: ObservableObject {
 
     func resumeSession() {
         guard isPaused else { return }
-        if demoActive {
-            isPaused = false
-            isRecording = true
-            statusText = "正在生成示例唱段"
-            startDemoTimer()
-            return
-        }
         do {
             try audioEngine.start()
             isPaused = false
@@ -177,15 +135,6 @@ final class PitchEngine: ObservableObject {
             statusText = "正在录音，曲线会跟着声音走"
         } catch {
             statusText = "无法继续录音"
-        }
-    }
-
-    private func startDemoTimer() {
-        demoTimer?.invalidate()
-        demoTimer = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.pushDemoBlock()
-            }
         }
     }
 
@@ -205,7 +154,7 @@ final class PitchEngine: ObservableObject {
         let formatter = DateFormatter()
         formatter.dateFormat = "MM-dd HH:mm"
         let take = SavedTake(
-            title: "练声 \(formatter.string(from: Date()))",
+            title: "录音 \(formatter.string(from: Date()))",
             createdAt: Date(),
             samples: samples,
             audioFileName: audioURL.lastPathComponent
@@ -213,6 +162,26 @@ final class PitchEngine: ObservableObject {
         SessionStore.save(take)
         savedTakes = SessionStore.load()
         statusText = "已保存 \(take.title)"
+    }
+
+    func renameTake(_ id: UUID, title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, var take = savedTakes.first(where: { $0.id == id }) else { return }
+        take.title = trimmed
+        SessionStore.save(take)
+        savedTakes = SessionStore.load()
+    }
+
+    func deleteTakes(_ ids: Set<UUID>) {
+        let removing = savedTakes.filter { ids.contains($0.id) }
+        guard !removing.isEmpty else { return }
+        let names = Set(removing.map(\.audioFileName))
+        SessionStore.delete(removing)
+        savedTakes = SessionStore.load()
+        if let name = audioURL?.lastPathComponent, names.contains(name) {
+            newTake()
+        }
+        statusText = removing.count == 1 ? "已删除录音记录" : "已删除 \(removing.count) 条录音记录"
     }
 
     func open(_ take: SavedTake) {
@@ -234,7 +203,6 @@ final class PitchEngine: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 guard granted else {
-                    self.pendingGuide = []
                     self.statusText = "需要麦克风权限才能检测音高"
                     return
                 }
@@ -244,8 +212,7 @@ final class PitchEngine: ObservableObject {
     }
 
     private func beginCapture() {
-        newTake(clearGuide: false)
-        if !guideNotes.isEmpty { fitGuideRange() }
+        newTake()
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(metronomeRunning ? .playAndRecord : .record, mode: .measurement, options: [.defaultToSpeaker])
@@ -274,7 +241,6 @@ final class PitchEngine: ObservableObject {
             try audioEngine.start()
             isRecording = true
             isPaused = false
-            demoActive = false
             statusText = "正在录音，曲线会跟着声音走"
         } catch {
             statusText = "无法启动麦克风"
@@ -288,8 +254,6 @@ final class PitchEngine: ObservableObject {
     }
 
     private func stopCapture() {
-        demoTimer?.invalidate()
-        demoTimer = nil
         if audioEngine.isRunning {
             audioEngine.stop()
         }
@@ -299,7 +263,6 @@ final class PitchEngine: ObservableObject {
         }
         isRecording = false
         isPaused = false
-        demoActive = false
         if let detector {
             pitch_detector_reset(detector)
         }
@@ -376,42 +339,6 @@ final class PitchEngine: ObservableObject {
         } else {
             pitch_detector_reset(detector)
         }
-    }
-
-    private func pushDemoBlock() {
-        let count = 960
-        var block = [Float](repeating: 0, count: count)
-        for index in 0..<count {
-            let time = demoTime + Double(index) / sampleRate
-            block[index] = demoSample(at: time)
-        }
-        demoTime += Double(count) / sampleRate
-        consume(block)
-        if demoTime >= 4.2 {
-            stopRecording()
-        }
-    }
-
-    private func demoSample(at time: Double) -> Float {
-        let notes: [(start: Double, end: Double, hz: Double, vibrato: Bool)] = [
-            (0.15, 0.95, 261.63, false),
-            (1.05, 1.85, 329.63, false),
-            (1.95, 2.75, 392.00, false),
-            (2.85, 4.05, 523.25, true),
-        ]
-        guard let note = notes.first(where: { time >= $0.start && time < $0.end }) else {
-            return 0
-        }
-        var hz = note.hz
-        if note.vibrato {
-            let cents = 35.0 * sin(2 * Double.pi * 5.2 * time)
-            hz *= pow(2.0, cents / 1200.0)
-        }
-        demoPhase += 2 * Double.pi * hz / sampleRate
-        if demoPhase > 2 * Double.pi {
-            demoPhase -= 2 * Double.pi
-        }
-        return Float(0.42 * sin(demoPhase))
     }
 
     private func consume(_ block: [Float]) {
@@ -512,37 +439,6 @@ final class PitchEngine: ObservableObject {
         try? session.setActive(true)
     }
 
-    func rebuildPracticeGuide() {
-        guideNotes = PracticeGuide.notes(
-            startMidi: practiceStartMidi,
-            pattern: practicePattern,
-            direction: practiceDirection,
-            shift: sequenceShift,
-            repeats: practiceRepeats,
-            bpm: metronomeBPM
-        )
-        fitGuideRange()
-    }
-
-    func playPracticeGuide() {
-        rebuildPracticeGuide()
-        playGuideTones()
-        statusText = "正在播放练声参考"
-    }
-
-    func startPracticeSinging() {
-        let notes = PracticeGuide.notes(
-            startMidi: practiceStartMidi,
-            pattern: practicePattern,
-            direction: practiceDirection,
-            shift: sequenceShift,
-            repeats: practiceRepeats,
-            bpm: metronomeBPM
-        )
-        pendingGuide = notes
-        startMicrophone()
-    }
-
     func importAudio(from url: URL) {
         stopPlayback()
         stopCapture()
@@ -577,29 +473,6 @@ final class PitchEngine: ObservableObject {
         }
     }
 
-    func importPracticeSong(from url: URL) {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let data = try Data(contentsOf: url)
-            let song = try JSONDecoder().decode(PracticeSong.self, from: data)
-            guideNotes = PracticeGuide.notes(from: song, bpm: metronomeBPM)
-            fitGuideRange()
-            statusText = "已导入练声曲 \(song.title)"
-        } catch {
-            statusText = "练声曲文件无法读取"
-        }
-    }
-
-    func exportPracticeSong() -> URL? {
-        if guideNotes.isEmpty { rebuildPracticeGuide() }
-        let song = PracticeGuide.song(from: guideNotes, bpm: metronomeBPM, title: "练声曲")
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("practice-song.json")
-        guard let data = try? JSONEncoder().encode(song) else { return nil }
-        try? data.write(to: url, options: .atomic)
-        return url
-    }
-
     private func startMetronome() {
         try? AVAudioSession.sharedInstance().setCategory(isRecording ? .playAndRecord : .playback, options: [.defaultToSpeaker, .mixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -631,39 +504,6 @@ final class PitchEngine: ObservableObject {
         if midi > top - margin || midi < bottom + margin {
             midiCenter = min(96, max(36, midi))
         }
-    }
-
-    private func fitGuideRange() {
-        let pitches = guideNotes.map { Double($0.midi) }
-        guard let low = pitches.min(), let high = pitches.max() else { return }
-        midiCenter = (low + high) / 2
-        semitonesVisible = min(36, max(16, high - low + 8))
-        followLive = false
-    }
-
-    private func playGuideTones() {
-        let rate = 22_050
-        let end = (guideNotes.last.map { $0.start + $0.duration } ?? 0) + 0.2
-        let count = max(1, Int(end * Double(rate)))
-        var pcm = [Float](repeating: 0, count: count)
-        for note in guideNotes {
-            let hz = 440.0 * pow(2.0, (Double(note.midi) - 69.0) / 12.0)
-            let start = Int(note.start * Double(rate))
-            let length = Int(note.duration * Double(rate))
-            for index in 0..<length {
-                let sampleIndex = start + index
-                guard pcm.indices.contains(sampleIndex) else { continue }
-                let t = Double(index) / Double(rate)
-                let envelope = min(1, t * 30) * min(1, (note.duration - t) * 18)
-                pcm[sampleIndex] = Float(0.28 * envelope * sin(2 * Double.pi * hz * t))
-            }
-        }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("practice-guide.wav")
-        try? SessionStore.writeWav(samples: pcm, sampleRate: rate, to: url)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        guidePlayer = try? AVAudioPlayer(contentsOf: url)
-        guidePlayer?.play()
     }
 
     private static func decodeAudio(_ url: URL) throws -> (samples: [Float], sampleRate: Int) {

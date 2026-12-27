@@ -26,10 +26,12 @@ struct ContentView: View {
     @State private var timeOrigin = 0.0
     @State private var secondsVisible = 8.0
     @State private var showArchive = false
+    @State private var selectingTakes = false
+    @State private var selectedTakes = Set<UUID>()
+    @State private var renameTarget: SavedTake?
+    @State private var renameText = ""
     @State private var showTools = false
-    @State private var showPractice = false
     @State private var importAudio = false
-    @State private var importSong = false
     @State private var exportURL: URL?
 
     private var appearance: AppearancePreference {
@@ -66,13 +68,15 @@ struct ContentView: View {
             GeometryReader { proxy in
                 let wideControls = usesWideControls(size: proxy.size)
                 let insets = monitorInsets(proxy: proxy)
+                // The system bottom bar floats over the chart, so the time labels need the bar's height, not just the home-indicator inset.
+                let bottomClearance: CGFloat = wideControls ? 78 : (usesVerticalBars ? 8 : 44)
                 PitchChartView(
                     samples: engine.chartSamples,
                     playhead: engine.isPlaying ? engine.playhead : nil,
                     followLive: engine.followLive && engine.isSessionActive,
                     elapsed: engine.elapsed,
                     topInset: insets.top + 8,
-                    bottomInset: insets.bottom + (wideControls ? 78 : 8),
+                    bottomInset: insets.bottom + bottomClearance,
                     leadingInset: insets.leading,
                     trailingInset: insets.trailing,
                     timeOrigin: $timeOrigin,
@@ -85,7 +89,6 @@ struct ContentView: View {
                     beatGridEnabled: engine.beatGridEnabled,
                     metronomeBPM: engine.metronomeBPM,
                     beatsPerBar: engine.beatsPerBar,
-                    guideNotes: engine.guideNotes,
                     onUserMoved: { engine.followLive = false },
                     onKeyDown: { engine.playKey($0) },
                     onKeyUp: { engine.releaseKey() }
@@ -131,16 +134,6 @@ struct ContentView: View {
                         .accessibilityLabel("设置")
                     }
                     .duoBarPriority(.low, enabled: usesVerticalBars)
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            engine.playDemoPhrase()
-                        } label: {
-                            Image(systemName: "waveform")
-                        }
-                        .disabled(engine.isSessionActive)
-                        .accessibilityLabel("示例")
-                    }
-                    .duoBarPriority(.low, enabled: usesVerticalBars)
                     if !wideControls {
                         bottomToolbar
                     }
@@ -162,17 +155,9 @@ struct ContentView: View {
         .sheet(isPresented: $showTools) {
             toolsSheet
         }
-        .sheet(isPresented: $showPractice) {
-            practiceSheet
-        }
         .fileImporter(isPresented: $importAudio, allowedContentTypes: [.audio]) { result in
             if case .success(let url) = result {
                 engine.importAudio(from: url)
-            }
-        }
-        .fileImporter(isPresented: $importSong, allowedContentTypes: [.json]) { result in
-            if case .success(let url) = result {
-                engine.importPracticeSong(from: url)
             }
         }
         .sheet(isPresented: Binding(
@@ -191,7 +176,7 @@ struct ContentView: View {
         if engine.isPaused { return "已暂停" }
         if engine.isPlaying { return "回放中" }
         if !engine.samples.isEmpty { return "可回看" }
-        return "音调仪"
+        return AppName.display
     }
 
     private var principalDetail: String {
@@ -233,6 +218,7 @@ struct ContentView: View {
                 Button(action: engine.toggleRecordPause) {
                     Image(systemName: recordSymbol)
                 }
+                .tint(recordColor)
                 .accessibilityLabel(recordTitle)
             }
             .duoBarPriority(.high, enabled: true)
@@ -341,28 +327,85 @@ struct ContentView: View {
 
     private var archiveSheet: some View {
         NavigationStack {
-            List(engine.savedTakes) { take in
-                Button {
-                    engine.open(take)
-                    showArchive = false
-                } label: {
-                    VStack(alignment: .leading) {
-                        Text(take.title)
-                        Text(take.createdAt.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            Group {
+                if engine.savedTakes.isEmpty {
+                    ContentUnavailableView("还没有保存的录音", systemImage: "tray")
+                } else {
+                    List(engine.savedTakes, selection: selectingTakes ? $selectedTakes : nil) { take in
+                        Button {
+                            guard !selectingTakes else { return }
+                            engine.open(take)
+                            showArchive = false
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(take.title)
+                                Text(take.createdAt.formatted(date: .abbreviated, time: .shortened))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .tag(take.id)
+                        .contextMenu {
+                            Button("重命名") {
+                                renameText = take.title
+                                renameTarget = take
+                            }
+                            Button("删除", role: .destructive) {
+                                engine.deleteTakes([take.id])
+                            }
+                        }
                     }
+                    .environment(\.editMode, .constant(selectingTakes ? .active : .inactive))
                 }
             }
-            .navigationTitle("练声记录")
+            .navigationTitle("录音记录")
+            .alert("重命名", isPresented: Binding(
+                get: { renameTarget != nil },
+                set: { if !$0 { renameTarget = nil } }
+            )) {
+                TextField("名称", text: $renameText)
+                Button("取消", role: .cancel) { renameTarget = nil }
+                Button("完成") {
+                    if let renameTarget {
+                        engine.renameTake(renameTarget.id, title: renameText)
+                    }
+                    renameTarget = nil
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button {
+                        selectingTakes = false
+                        selectedTakes.removeAll()
                         showArchive = false
                     } label: {
                         Image(systemName: "xmark")
                     }
                     .accessibilityLabel("关闭")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(selectingTakes ? "完成" : "选择") {
+                        selectingTakes.toggle()
+                        if !selectingTakes { selectedTakes.removeAll() }
+                    }
+                    .disabled(engine.savedTakes.isEmpty)
+                }
+                if selectingTakes {
+                    ToolbarItem(placement: .bottomBar) {
+                        Button {
+                            engine.deleteTakes(selectedTakes)
+                            selectedTakes.removeAll()
+                        } label: {
+                            Text("删除")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(selectedTakes.isEmpty ? Color.red.opacity(0.35) : Color.red)
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 10)
+                        }
+                        .buttonStyle(.plain)
+                        .tint(.red)
+                        .disabled(selectedTakes.isEmpty)
+                    }
                 }
             }
         }
@@ -442,76 +485,21 @@ struct ContentView: View {
                     }
                     .disabled(!engine.canExportMidi)
                 }
-                Section("练声") {
-                    Button("练声模式") {
-                        showTools = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                            showPractice = true
-                        }
-                    }
-                    Button("导入练声曲") {
-                        showTools = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                            importSong = true
-                        }
-                    }
-                    Button("导出练声曲") {
-                        presentExport(engine.exportPracticeSong())
+                Section {
+                    VocalFitGuide(scheme: resolvedScheme) {
+                        guard let url = URL(string: "https://apps.apple.com/app/id6759431079") else { return }
+                        UIApplication.shared.open(url)
                     }
                 }
+                .listRowInsets(EdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
             .navigationTitle("设置")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button {
                         showTools = false
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .accessibilityLabel("关闭")
-                }
-            }
-        }
-    }
-
-    private var practiceSheet: some View {
-        NavigationStack {
-            Form {
-                Picker("音型", selection: $engine.practicePattern) {
-                    ForEach(PracticePattern.allCases) { pattern in
-                        Text(pattern.title).tag(pattern)
-                    }
-                }
-                Picker("方向", selection: $engine.practiceDirection) {
-                    ForEach(PracticeDirection.allCases) { direction in
-                        Text(direction.title).tag(direction)
-                    }
-                }
-                Picker("模进", selection: $engine.sequenceShift) {
-                    ForEach(SequenceShift.allCases) { shift in
-                        Text(shift.title).tag(shift)
-                    }
-                }
-                Stepper("起始音 \(PitchMath.noteName(midi: Double(engine.practiceStartMidi)))", value: $engine.practiceStartMidi, in: 48...72)
-                Stepper("模进次数 \(engine.practiceRepeats)", value: $engine.practiceRepeats, in: 1...8)
-                Button("显示参考") {
-                    engine.rebuildPracticeGuide()
-                    showPractice = false
-                }
-                Button("播放参考") {
-                    engine.playPracticeGuide()
-                    showPractice = false
-                }
-                Button("开始跟唱") {
-                    engine.startPracticeSinging()
-                    showPractice = false
-                }
-            }
-            .navigationTitle("练声")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        showPractice = false
                     } label: {
                         Image(systemName: "xmark")
                     }
@@ -611,6 +599,56 @@ struct ContentView: View {
                 window.rootViewController?.setNeedsStatusBarAppearanceUpdate()
             }
         }
+    }
+}
+
+private struct VocalFitGuide: View {
+    var scheme: ColorScheme
+    var open: () -> Void
+
+    private var dark: Bool { scheme == .dark }
+    private var card: Color { dark ? Color(red: 0.090, green: 0.090, blue: 0.090) : Color(red: 0.941, green: 0.941, blue: 0.941) }
+    private var title: Color { dark ? .white : Color(red: 0.067, green: 0.067, blue: 0.067) }
+    private var slogan: Color { dark ? Color(red: 0.894, green: 0.894, blue: 0.894) : Color(red: 0.227, green: 0.227, blue: 0.227) }
+    private var note: Color { Color(red: 0.541, green: 0.541, blue: 0.541) }
+    private var buttonFill: Color { dark ? .white : Color(red: 0.090, green: 0.090, blue: 0.090) }
+    private var buttonInk: Color { dark ? Color(red: 0.067, green: 0.067, blue: 0.067) : .white }
+
+    var body: some View {
+        Button(action: open) {
+            VStack(spacing: 0) {
+                Image("VocalFitIcon")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 120, height: 120)
+                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                Text("VocalFit")
+                    .font(.system(size: 32, weight: .black))
+                    .foregroundStyle(title)
+                    .padding(.top, 16)
+                Text("让学唱歌更简单")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(slogan)
+                    .padding(.top, 6)
+                Text("按你的音域安排，打开就能唱。")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(note)
+                    .padding(.top, 10)
+                Text("打开 VocalFit")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(buttonInk)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(buttonFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.top, 18)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 22)
+            .frame(maxWidth: .infinity)
+            .background(card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("打开 VocalFit，让学唱歌更简单")
     }
 }
 

@@ -10,7 +10,7 @@ android {
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "app.vocalpitch.detector"
+        applicationId = "com.ethantam.vocalpitchdetector"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
