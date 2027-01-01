@@ -32,7 +32,7 @@ object AudioFileDecoder {
     }
 
     private fun decodeWav(context: Context, uri: Uri): DecodedAudio {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("无法读取音频")
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Unreadable input")
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         buffer.position(22)
         val channels = buffer.short.toInt().coerceAtLeast(1)
@@ -51,7 +51,7 @@ object AudioFileDecoder {
             }
             offset += 8 + size
         }
-        if (dataSize <= 0 || bits != 16) error("只支持 16 位 WAV，或其他常见音频格式")
+        if (dataSize <= 0 || bits != 16) error("Unsupported WAV encoding")
         val frames = dataSize / (2 * channels)
         val samples = FloatArray(frames)
         val pcm = ByteBuffer.wrap(bytes, offset, dataSize).order(ByteOrder.LITTLE_ENDIAN)
@@ -70,10 +70,10 @@ object AudioFileDecoder {
         extractor.setDataSource(context, uri, null)
         val track = (0 until extractor.trackCount).firstOrNull { index ->
             extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-        } ?: error("文件里没有音轨")
+        } ?: error("No audio track")
         extractor.selectTrack(track)
         val format = extractor.getTrackFormat(track)
-        val mime = format.getString(MediaFormat.KEY_MIME) ?: error("无法识别音频格式")
+        val mime = format.getString(MediaFormat.KEY_MIME) ?: error("Missing audio MIME type")
         val codec = MediaCodec.createDecoderByType(mime)
         codec.configure(format, null, null, 0)
         codec.start()

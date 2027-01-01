@@ -25,7 +25,6 @@ struct PitchChartView: View {
     var onKeyUp: () -> Void = {}
     @State private var lastDrag = CGSize.zero
     @State private var lastScale = 1.0
-    @State private var keyboardGesture = false
     @State private var trackingDrag = false
     @State private var shownCenter = 64.0
     @State private var lastEaseTime: Date?
@@ -59,11 +58,14 @@ struct PitchChartView: View {
                     draw(context: context, size: size)
                 }
                 .background(MonitorPalette.canvas(scheme))
-                .gesture(dragGesture(in: proxy.size))
-                .simultaneousGesture(zoomGesture)
                 .onChange(of: timeline.date) { _, date in
                     easeCenter(at: date)
                 }
+            }
+            .overlay {
+                // Keep the zero-distance keyboard touch off the toolbars. A full-screen
+                // drag with minimumDistance 0 steals the record button on iPhone.
+                chartGestures(in: proxy.size)
             }
             .onAppear {
                 keyHaptic.prepare()
@@ -79,6 +81,26 @@ struct PitchChartView: View {
             }
             .onDisappear { releasePressedKey() }
         }
+        .coordinateSpace(name: "pitchChart")
+    }
+
+    private func chartGestures(in size: CGSize) -> some View {
+        let keyboardHit = max(keyboardBreadth(size.width), 36)
+        return HStack(spacing: 0) {
+            Color.clear
+                .frame(width: keyboardHit)
+                .contentShape(Rectangle())
+                .gesture(keyboardDrag(in: size))
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(plotDrag(in: size))
+        }
+        .simultaneousGesture(zoomGesture)
+        .padding(.top, CGFloat(topInset))
+        .padding(.bottom, CGFloat(bottomInset))
+        .padding(.leading, CGFloat(leadingInset))
+        .padding(.trailing, CGFloat(trailingInset))
     }
 
     private func easeCenter(at date: Date) {
@@ -485,15 +507,19 @@ struct PitchChartView: View {
         return nil
     }
 
-    private func dragGesture(in size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 0)
+    private func keyboardDrag(in size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("pitchChart"))
             .onChanged { value in
-                let hitWidth = max(keyboardBreadth(size.width), 36)
-                if keyboardGesture || (value.startLocation.x >= keyboardOriginX && value.startLocation.x <= keyboardOriginX + hitWidth) {
-                    keyboardGesture = true
-                    pressKey(at: value.location.y, in: size)
-                    return
-                }
+                pressKey(at: value.location.y, in: size)
+            }
+            .onEnded { _ in
+                releasePressedKey()
+            }
+    }
+
+    private func plotDrag(in size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .named("pitchChart"))
+            .onChanged { value in
                 trackingDrag = true
                 onUserMoved()
                 let plotWidth = max(1, size.width - plotLeading(size.width) - plotTrailing)
@@ -511,10 +537,6 @@ struct PitchChartView: View {
             .onEnded { _ in
                 trackingDrag = false
                 lastDrag = .zero
-                if keyboardGesture {
-                    releasePressedKey()
-                }
-                keyboardGesture = false
             }
     }
 

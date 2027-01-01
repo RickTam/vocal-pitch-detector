@@ -12,12 +12,12 @@ import kotlin.math.sin
 class KeyTonePlayer {
     private var track: AudioTrack? = null
 
-    fun play(midi: Int) {
+    fun play(midi: Int, reference: Int) {
         stop()
         val clamped = midi.coerceIn(24, 96)
         val rate = 22_050
         val count = (rate * 0.42).toInt()
-        val hz = 440.0 * 2.0.pow((clamped - 69.0) / 12.0)
+        val hz = reference * 2.0.pow((clamped - 69.0) / 12.0)
         val samples = ShortArray(count) { index ->
             val t = index / rate.toDouble()
             val attack = min(1.0, t * 80)

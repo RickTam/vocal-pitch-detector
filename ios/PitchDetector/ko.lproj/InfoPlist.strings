@@ -1,0 +1,2 @@
+"CFBundleDisplayName" = "노래 음정 측정";
+"NSMicrophoneUsageDescription" = "이 기기에서 내가 부르는 음을 감지하고 음성을 녹음하려면 마이크 액세스를 허용하세요.";

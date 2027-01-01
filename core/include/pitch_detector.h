@@ -5,6 +5,15 @@
 extern "C" {
 #endif
 
+// Semitone pitches, seconds, deviation and half peak-to-peak depth in cents,
+// rate in Hz and period coefficient of variation in percent. Zero rate means
+// no reliable oscillation. Input silence is represented by NAN.
+typedef struct {
+    int notes;
+    double low, high, start, duration, pitch, deviation, rate, depth, period_cv;
+} VoiceReport;
+VoiceReport voice_analyze(const double *times, const double *midis, int count);
+
 typedef struct PitchDetector PitchDetector;
 
 typedef struct {

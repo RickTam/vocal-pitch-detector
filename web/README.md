@@ -14,10 +14,14 @@ pnpm dev
 
 ## 页面
 
-- `/` 官网介绍
-- `/terms` 用户协议
-- `/privacy` 隐私协议
-- `/contact` 联系我们
+| 页面 | 中文 | 英文 |
+| --- | --- | --- |
+| 官网介绍 | `/` | `/en` |
+| 用户协议 | `/terms` | `/en/terms` |
+| 隐私政策 | `/privacy` | `/en/privacy` |
+| 联系我们 | `/contact` | `/en/contact` |
+
+App Store 的简体中文和繁体中文页面使用中文链接，其他地区使用英文链接。
 
 ## 部署到 Cloudflare
 

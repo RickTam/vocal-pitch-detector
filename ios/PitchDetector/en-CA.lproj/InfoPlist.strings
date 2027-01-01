@@ -1,0 +1,2 @@
+"CFBundleDisplayName" = "Vocal Pitch Detector";
+"NSMicrophoneUsageDescription" = "Allow microphone access to detect your singing pitch and record your voice on this device.";

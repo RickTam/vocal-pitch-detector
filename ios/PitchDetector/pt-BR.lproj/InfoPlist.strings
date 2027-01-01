@@ -1,0 +1,2 @@
+"CFBundleDisplayName" = "Afinação vocal";
+"NSMicrophoneUsageDescription" = "Permita o acesso ao microfone para detectar as notas que você canta e gravar sua voz neste dispositivo.";

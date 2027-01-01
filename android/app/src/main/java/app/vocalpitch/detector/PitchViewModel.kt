@@ -24,11 +24,12 @@ import kotlin.math.pow
 
 data class PitchUiState(
     val samples: List<PitchSample> = emptyList(),
+    val reference: Int = 440,
     val currentNote: String = "—",
     val currentHz: Float = 0f,
     val currentCents: Double = 0.0,
-    val rangeText: String = "音域 —",
-    val statusText: String = "点中间按钮开始录制",
+    val rangeText: String = "—",
+    val statusText: String = "",
     val recording: Boolean = false,
     val paused: Boolean = false,
     val playing: Boolean = false,
@@ -51,10 +52,13 @@ data class PitchUiState(
 }
 
 class PitchViewModel(application: Application) : AndroidViewModel(application) {
+    private fun message(id: Int) = getApplication<Application>().getString(id)
     private val store = SessionStore(application)
     private val preferences = application.getSharedPreferences("pitch-detector", Application.MODE_PRIVATE)
     private val _state = MutableStateFlow(
         PitchUiState(
+            statusText = message(R.string.tap_record),
+            reference = preferences.getInt("referenceHz", 440).coerceIn(420, 460),
             savedTakes = store.load(),
             curveFilterEnabled = preferences.getBoolean("curveFilter", false),
             beatGridEnabled = preferences.getBoolean("beatGrid", false),
@@ -70,10 +74,12 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
     private var playJob: Job? = null
     private var recorder: AudioRecord? = null
     private var player: MediaPlayer? = null
-    private val pcm = ArrayList<Float>()
-    private var sampleCursor = 0
+    private var writer: WavWriter? = null
+    private val captureLock = Any()
+    private var rawCurve = LiveCurve()
+    private var liveFilter = LiveCurve()
+    private var sampleCursor = 0L
     private var audioFile: File? = null
-    private var lastVoicedMidi: Double? = null
     private val metronome = Metronome(viewModelScope)
     private val keyTone = KeyTonePlayer()
     private var pressedKey: Int? = null
@@ -81,7 +87,7 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onPermissionResult(granted: Boolean) {
         if (!granted) {
-            _state.update { it.copy(statusText = "需要麦克风权限才能检测音高") }
+            _state.update { it.copy(statusText = message(R.string.mic_required)) }
             return
         }
         startMicrophone()
@@ -103,18 +109,18 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
     fun newTake() {
         stopPlayback()
         stopCapture()
-        pcm.clear()
-        sampleCursor = 0
+        rawCurve = LiveCurve()
+        liveFilter = LiveCurve()
+        sampleCursor = 0L
         audioFile = null
-        lastVoicedMidi = null
         _state.update {
             it.copy(
                 samples = emptyList(),
                 filteredSamples = emptyList(),
                 currentNote = "—",
                 currentHz = 0f,
-                rangeText = "音域 —",
-                statusText = "点中间按钮开始录制",
+                rangeText = "—",
+                statusText = message(R.string.tap_record),
                 recording = false,
                 paused = false,
                 playing = false,
@@ -127,7 +133,7 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
 
     fun pauseSession() {
         if (!_state.value.recording) return
-        captureJob?.cancel()
+        synchronized(captureLock) { captureJob?.cancel() }
         captureJob = null
         recorder?.run {
             try {
@@ -141,7 +147,7 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
                 paused = true,
                 currentNote = "—",
                 currentHz = 0f,
-                statusText = "已暂停，点中间继续，或点结束",
+                statusText = message(R.string.paused_hint),
             )
         }
     }
@@ -150,17 +156,33 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
         if (!_state.value.paused) return
         val audioRecord = recorder ?: return
         audioRecord.startRecording()
-        _state.update { it.copy(recording = true, paused = false, statusText = "正在录音，曲线会跟着声音走") }
+        _state.update { it.copy(recording = true, paused = false, statusText = message(R.string.tracking)) }
         startMicLoop(audioRecord)
     }
 
     private fun startMicLoop(audioRecord: AudioRecord) {
         captureJob = viewModelScope.launch(Dispatchers.Default) {
-            val buffer = FloatArray(BLOCK_SIZE)
+            val shorts = ShortArray(BLOCK_SIZE)
             while (isActive) {
-                val read = audioRecord.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
-                if (read > 0) {
-                    consume(if (read == buffer.size) buffer else buffer.copyOf(read))
+                val read = audioRecord.read(shorts, 0, shorts.size)
+                try {
+                    synchronized(captureLock) {
+                        if (!isActive) return@launch
+                        if (read < 0) throw java.io.IOException("AudioRecord: $read")
+                        if (read > 0) {
+                            val block = FloatArray(read) { index -> shorts[index] / 32768f }
+                            checkNotNull(writer).append(block)
+                            consume(block)
+                        }
+                    }
+                } catch (error: java.io.IOException) {
+                    viewModelScope.launch(Dispatchers.Main) {
+                        if (recorder === audioRecord) {
+                            stopCapture()
+                            _state.update { it.copy(statusText = message(R.string.record_failed)) }
+                        }
+                    }
+                    return@launch
                 }
             }
         }
@@ -170,41 +192,54 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.playing) stopPlayback() else startPlayback()
     }
 
-    fun saveCurrentTake() {
+    fun saveCurrentTake(): Boolean {
         val file = audioFile
         val samples = _state.value.samples
         if (file == null || samples.isEmpty()) {
-            _state.update { it.copy(statusText = "还没有可保存的录音") }
-            return
+            _state.update { it.copy(statusText = message(R.string.no_save)) }
+            return false
         }
-        val title = "录音 " + SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date())
-        store.save(
-            SavedTake(
-                id = UUID.randomUUID().toString(),
-                title = title,
-                createdAt = System.currentTimeMillis(),
-                samples = samples,
-                audioFileName = file.name,
-            ),
-        )
-        _state.update { it.copy(savedTakes = store.load(), statusText = "已保存 $title") }
+        if (!file.isFile || _state.value.savedTakes.any { it.audioFileName == file.name }) {
+            _state.update { it.copy(statusText = if (file.isFile) message(R.string.already_saved) else message(R.string.missing)) }
+            return false
+        }
+        val title = message(R.string.take) + " " + SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date())
+        if (!changeRecords(message(R.string.save)) {
+            store.save(
+                SavedTake(
+                    id = UUID.randomUUID().toString(),
+                    title = title,
+                    createdAt = System.currentTimeMillis(),
+                    samples = samples.shifted(-tuningOffset(state.value.reference)),
+                    audioFileName = file.name,
+                ),
+            )
+        }) return false
+        _state.update { it.copy(savedTakes = store.load(), statusText = message(R.string.saved) + " $title") }
+        return true
+    }
+
+    private fun changeRecords(action: String, change: () -> Unit): Boolean {
+        return runCatching(change).onFailure {
+            _state.update { it.copy(savedTakes = store.load(), statusText = action + " · " + message(R.string.storage_error)) }
+        }.isSuccess
     }
 
     fun renameTake(id: String, title: String) {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return
         val take = _state.value.savedTakes.firstOrNull { it.id == id } ?: return
-        store.save(take.copy(title = trimmed))
+        if (!changeRecords(message(R.string.rename)) { store.save(take.copy(title = trimmed)) }) return
         _state.update { it.copy(savedTakes = store.load()) }
     }
 
     fun deleteTakes(ids: Set<String>) {
         val removing = _state.value.savedTakes.filter { it.id in ids }
         if (removing.isEmpty()) return
-        store.delete(removing)
+        if (!changeRecords(message(R.string.delete)) { store.delete(removing) }) return
         val opened = audioFile?.name in removing.map { it.audioFileName }.toSet()
-        if (opened) newTake()
-        val message = if (removing.size == 1) "已删除录音记录" else "已删除 ${removing.size} 条录音记录"
+        if (opened && audioFile?.exists() == false) newTake()
+        val message = if (removing.size == 1) message(R.string.deleted) else message(R.string.deleted_count) + " ${removing.size}"
         _state.update { it.copy(savedTakes = store.load(), statusText = message) }
     }
 
@@ -212,15 +247,19 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
         stopPlayback()
         stopCapture()
         audioFile = store.audioFile(take)
+        val calibrated = take.samples.shifted(tuningOffset(state.value.reference))
+        val filtered = CurveFilter.apply(calibrated)
         _state.update {
             it.copy(
-                samples = take.samples,
-                filteredSamples = CurveFilter.apply(take.samples),
+                samples = calibrated,
+                currentHz = 0f,
+                currentNote = "—",
+                filteredSamples = filtered,
                 elapsed = take.samples.lastOrNull()?.time ?: 0.0,
                 playhead = 0.0,
                 followLive = false,
-                rangeText = rangeText(if (it.curveFilterEnabled) CurveFilter.apply(take.samples) else take.samples),
-                statusText = "已打开 ${take.title}",
+                rangeText = rangeText(if (it.curveFilterEnabled) filtered else calibrated),
+                statusText = message(R.string.opened) + " ${take.title}",
                 viewportToken = it.viewportToken + 1,
             )
         }
@@ -232,42 +271,74 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startMicrophone() {
         newTake()
-        val minBuffer = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_FLOAT,
-        )
-        if (minBuffer <= 0) {
-            _state.update { it.copy(statusText = "无法启动麦克风") }
+        val opened = try {
+            openRecorder()
+        } catch (error: SecurityException) {
+            _state.update { it.copy(statusText = message(R.string.mic_required)) }
             return
         }
-        val audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_FLOAT,
-            minBuffer * 2,
-        )
-        if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
+        if (opened == null) {
+            _state.update { it.copy(statusText = message(R.string.mic_error)) }
+            return
+        }
+        val (audioRecord, sampleRate) = opened
+        val wav = try {
+            WavWriter(store.newAudioFile("${UUID.randomUUID()}.wav"), sampleRate)
+        } catch (error: java.io.IOException) {
             audioRecord.release()
-            _state.update { it.copy(statusText = "无法启动麦克风") }
+            _state.update { it.copy(statusText = message(R.string.create_error)) }
             return
         }
-        activeSampleRate = SAMPLE_RATE
-        PitchNative.create(SAMPLE_RATE.toFloat())
+        activeSampleRate = sampleRate
+        PitchNative.create(sampleRate.toFloat())
+        writer = wav
         recorder = audioRecord
-        audioRecord.startRecording()
-        _state.update { it.copy(recording = true, paused = false, statusText = "正在录音，曲线会跟着声音走") }
+        try {
+            audioRecord.startRecording()
+            check(audioRecord.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+        } catch (error: IllegalStateException) {
+            stopCapture()
+            _state.update { it.copy(statusText = message(R.string.mic_error)) }
+            return
+        } catch (error: SecurityException) {
+            stopCapture()
+            _state.update { it.copy(statusText = message(R.string.mic_required)) }
+            return
+        }
+        _state.update { it.copy(recording = true, paused = false, statusText = message(R.string.tracking)) }
         startMicLoop(audioRecord)
     }
 
+    // Float capture is missing on a lot of phones, and VOICE_RECOGNITION can come back silent.
+    // 16-bit mic input is the format every device actually records.
+    private fun openRecorder(): Pair<AudioRecord, Int>? {
+        for (rate in intArrayOf(48_000, 44_100, 16_000)) {
+            val minBuffer = AudioRecord.getMinBufferSize(
+                rate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            )
+            if (minBuffer <= 0) continue
+            val audioRecord = AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                rate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuffer * 2,
+            )
+            if (audioRecord.state == AudioRecord.STATE_INITIALIZED) return audioRecord to rate
+            audioRecord.release()
+        }
+        return null
+    }
+
     private fun stopRecording() {
-        stopCapture()
+        stopCapture(keepAudio = true)
         finishTake()
     }
 
-    private fun stopCapture() {
-        captureJob?.cancel()
+    private fun stopCapture(keepAudio: Boolean = false) {
+        synchronized(captureLock) { captureJob?.cancel() }
         captureJob = null
         recorder?.run {
             try {
@@ -277,46 +348,62 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
             release()
         }
         recorder = null
+        if (!keepAudio) writer?.let {
+            writer = null
+            runCatching { it.close() }
+            it.file.delete()
+        }
         PitchNative.reset()
         _state.update { it.copy(recording = false, paused = false) }
     }
 
     private fun finishTake() {
-        if (pcm.isEmpty()) {
-            _state.update { it.copy(statusText = "没有录到声音") }
+        val recording = writer ?: return
+        writer = null
+        val closed = runCatching { recording.close() }.isSuccess
+        if (!closed || sampleCursor == 0L) {
+            recording.file.delete()
+            _state.update { it.copy(statusText = if (closed) message(R.string.no_sound) else message(R.string.write_error)) }
             return
         }
-        val file = store.newAudioFile("${UUID.randomUUID()}.wav")
-        store.writeWav(pcm.toFloatArray(), SAMPLE_RATE, file)
-        audioFile = file
+        audioFile = recording.file
         _state.update {
+            val filtered = if (it.curveFilterEnabled) CurveFilter.apply(it.samples) else emptyList()
             it.copy(
+                filteredSamples = filtered,
+                currentHz = 0f, currentNote = "—",
                 playhead = 0.0,
                 followLive = false,
-                rangeText = rangeText(it.samples),
-                statusText = "录音结束，可播放回看，也可左右拖动和双指缩放",
+                rangeText = rangeText(if (it.curveFilterEnabled) filtered else it.samples),
+                statusText = message(R.string.finished),
             )
         }
     }
 
     private fun startPlayback() {
         val file = audioFile ?: run {
-            _state.update { it.copy(statusText = "还没有可播放的录音") }
+            _state.update { it.copy(statusText = message(R.string.no_play)) }
             return
         }
         val mediaPlayer = MediaPlayer()
-        mediaPlayer.setDataSource(file.absolutePath)
-        mediaPlayer.prepare()
-        mediaPlayer.start()
+        try {
+            mediaPlayer.setDataSource(file.absolutePath)
+            mediaPlayer.prepare()
+            mediaPlayer.start()
+        } catch (error: Exception) {
+            mediaPlayer.release()
+            _state.update { it.copy(statusText = message(R.string.play_error)) }
+            return
+        }
         player = mediaPlayer
-        _state.update { it.copy(playing = true, statusText = "正在回放") }
+        _state.update { it.copy(playing = true, statusText = message(R.string.playback)) }
         playJob = viewModelScope.launch {
             while (isActive && mediaPlayer.isPlaying) {
                 _state.update { it.copy(playhead = mediaPlayer.currentPosition / 1000.0) }
                 delay(30)
             }
             stopPlayback()
-            _state.update { it.copy(statusText = "回放结束") }
+            _state.update { it.copy(statusText = message(R.string.played)) }
         }
     }
 
@@ -328,31 +415,32 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(playing = false) }
     }
 
-    private fun consume(block: FloatArray) {
-        block.forEach { pcm.add(it) }
+    private fun consume(block: FloatArray, publish: Boolean = true) {
         sampleCursor += block.size
         val reading = PitchNative.process(block) ?: return
         val time = sampleCursor / activeSampleRate.toDouble()
+        val midi = if (reading.voiced) PitchMath.midi(reading.frequencyHz) + tuningOffset(state.value.reference) else null
+        rawCurve.append(PitchSample(time, midi))
+        if (!publish) return
+        val samples = rawCurve.snapshot()
+        val filtered = if (_state.value.curveFilterEnabled) liveFilter.filter(samples) else null
         _state.update { current ->
-            val midi = if (reading.voiced) correctedMidi(PitchMath.midi(reading.frequencyHz)) else null
-            val samples = current.samples + PitchSample(time, midi)
-            val filtered = if (current.curveFilterEnabled) CurveFilter.apply(samples) else current.filteredSamples
-            val shown = if (current.curveFilterEnabled) filtered else samples
-            val shownMidi = shown.lastOrNull { it.midi != null }?.midi
+            val shown = filtered ?: samples
+            val shownMidi = shown.lastOrNull()?.midi
             if (shownMidi != null && midi != null) {
                 current.copy(
                     samples = samples,
-                    filteredSamples = filtered,
+                    filteredSamples = filtered ?: emptyList(),
                     elapsed = time,
                     currentNote = PitchMath.noteName(shownMidi),
-                    currentHz = (440.0 * 2.0.pow((shownMidi - 69.0) / 12.0)).toFloat(),
+                    currentHz = (current.reference * 2.0.pow((shownMidi - 69.0) / 12.0)).toFloat(),
                     currentCents = PitchMath.cents(shownMidi),
-                    rangeText = rangeText(shown),
+                    rangeText = shown.range,
                 )
             } else {
                 current.copy(
                     samples = samples,
-                    filteredSamples = filtered,
+                    filteredSamples = filtered ?: emptyList(),
                     elapsed = time,
                     currentNote = "—",
                     currentHz = 0f,
@@ -361,35 +449,37 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun correctedMidi(midi: Double): Double {
-        val last = lastVoicedMidi
-        var corrected = midi
-        if (last != null) {
-            val delta = midi - last
-            if (kotlin.math.abs(kotlin.math.abs(delta) - 12) < 1.2) {
-                corrected = midi - if (delta > 0) 12 else -12
-            }
+    fun tune(hz: Int) {
+        val old = state.value
+        if (old.recording || old.paused || hz !in 420..460 || hz == old.reference) return
+        val samples = old.samples.shifted(tuningOffset(hz) - tuningOffset(old.reference))
+        val filtered = if (old.curveFilterEnabled) CurveFilter.apply(samples) else emptyList()
+        preferences.edit().putInt("referenceHz", hz).apply()
+        _state.update {
+            it.copy(reference = hz, samples = samples, filteredSamples = filtered,
+                rangeText = rangeText(if (it.curveFilterEnabled) filtered else samples),
+                currentHz = 0f, currentNote = "—")
         }
-        lastVoicedMidi = corrected
-        return corrected
     }
 
     private fun rangeText(samples: List<PitchSample>): String {
         val voiced = samples.mapNotNull { it.midi }
-        val low = voiced.minOrNull() ?: return "音域 —"
-        val high = voiced.maxOrNull() ?: return "音域 —"
-        return "音域 ${PitchMath.noteName(low)} – ${PitchMath.noteName(high)}"
+        val low = voiced.minOrNull() ?: return "—"
+        val high = voiced.maxOrNull() ?: return "—"
+        return "${PitchMath.noteName(low)} – ${PitchMath.noteName(high)}"
     }
 
     fun setCurveFilter(enabled: Boolean) {
         preferences.edit().putBoolean("curveFilter", enabled).apply()
-        _state.update {
-            val filtered = CurveFilter.apply(it.samples)
-            it.copy(
-                curveFilterEnabled = enabled,
-                filteredSamples = filtered,
-                rangeText = rangeText(if (enabled) filtered else it.samples),
-            )
+        synchronized(captureLock) {
+            _state.update {
+                val filtered = if (enabled) CurveFilter.apply(it.samples) else emptyList()
+                it.copy(
+                    curveFilterEnabled = enabled,
+                    filteredSamples = filtered,
+                    rangeText = rangeText(if (enabled) filtered else it.samples),
+                )
+            }
         }
     }
 
@@ -433,7 +523,7 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
     fun playKey(midi: Int) {
         if (pressedKey == midi) return
         pressedKey = midi
-        keyTone.play(midi)
+        keyTone.play(midi, state.value.reference)
     }
 
     fun releaseKey() {
@@ -456,22 +546,27 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
                     var cursor = 0
                     while (cursor < decoded.samples.size) {
                         val end = minOf(decoded.samples.size, cursor + BLOCK_SIZE)
-                        consume(decoded.samples.copyOfRange(cursor, end))
+                        consume(decoded.samples.copyOfRange(cursor, end), publish = false)
                         cursor = end
                     }
                     audioFile = destination
+                    val samples = rawCurve.snapshot()
+                    val filtered = if (_state.value.curveFilterEnabled) CurveFilter.apply(samples) else emptyList()
                     _state.update {
                         it.copy(
+                            samples = samples,
+                            filteredSamples = filtered,
+                            elapsed = sampleCursor / activeSampleRate.toDouble(),
                             playhead = 0.0,
                             followLive = false,
-                            rangeText = rangeText(it.chartSamples),
-                            statusText = "已从音频文件识别音高",
+                            rangeText = rangeText(if (it.curveFilterEnabled) filtered else samples),
+                            statusText = message(R.string.imported),
                             viewportToken = it.viewportToken + 1,
                         )
                     }
                 }
             }.onFailure {
-                _state.update { state -> state.copy(statusText = "无法识别这个音频文件") }
+                _state.update { state -> state.copy(statusText = message(R.string.import_failed)) }
             }
         }
     }
@@ -481,7 +576,7 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
     private fun startMetronome() {
         val state = _state.value
         metronome.start(state.metronomeBPM, state.beatsPerBar)
-        _state.update { it.copy(metronomeRunning = true, statusText = "节拍器 ${state.metronomeBPM.toInt()} BPM") }
+        _state.update { it.copy(metronomeRunning = true, statusText = message(R.string.metronome) + " ${state.metronomeBPM.toInt()} BPM") }
     }
 
     override fun onCleared() {

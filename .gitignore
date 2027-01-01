@@ -9,6 +9,7 @@ ios/**/project.xcworkspace/xcuserdata/
 
 # Android
 android/.gradle/
+android/.kotlin/
 android/**/build/
 android/local.properties
 android/.cxx/
@@ -18,3 +19,4 @@ android/**/.cxx/
 
 # Core host builds
 core/build/
+tools/__pycache__/

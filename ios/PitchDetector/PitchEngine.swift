@@ -8,14 +8,26 @@ final class PitchEngine: ObservableObject {
     @Published var currentNote = "—"
     @Published var currentHz: Float = 0
     @Published var currentCents: Double = 0
-    @Published var rangeText = "音域 —"
-    @Published var statusText = "点中间按钮开始录制"
+    @Published var rangeText = String(localized: "音域") + " —"
+    @Published var statusText = String(localized: "点中间按钮开始录制")
     @Published var isRecording = false
     @Published var isPaused = false
     @Published var isPlaying = false
     @Published var elapsed: Double = 0
     @Published var playhead: Double?
-    @Published var savedTakes: [SavedTake] = []
+    @Published var savedTakes: [SavedTake] = [] {
+        didSet { updateFreeHistory() }
+    }
+    @Published private(set) var freeTakes: [SavedTake] = []
+
+    // A deletion must not bring an older, previously archived take back into the free list.
+    private func updateFreeHistory() {
+        let key = "archivedTakeIDs"
+        var hidden = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        hidden.formUnion(savedTakes.dropFirst(3).map { $0.id.uuidString })
+        UserDefaults.standard.set(Array(hidden), forKey: key)
+        freeTakes = savedTakes.prefix(3).filter { !hidden.contains($0.id.uuidString) }
+    }
     @Published var followLive = true
     @Published var midiCenter = 64.0
     @Published var semitonesVisible = 24.0
@@ -37,7 +49,37 @@ final class PitchEngine: ObservableObject {
     private var sampleRate: Double = 48_000
     private var sampleCursor = 0
     private var audioURL: URL?
-    private var lastVoicedMidi: Double?
+    @Published private(set) var reference: Int = {
+        let saved = UserDefaults.standard.integer(forKey: "referenceHz")
+        return (420...460).contains(saved) ? saved : 440
+    }()
+
+    // Persist pitches relative to A440 so old files and recalibration preserve Hz.
+    private var offset: Double { 12 * log2(440 / Double(reference)) }
+    private func shifted(_ source: [PitchSample], by delta: Double) -> [PitchSample] {
+        guard delta != 0 else { return source }
+        return source.map { sample in
+            var result = sample
+            result.midi = sample.midi.map { $0 + delta }
+            return result
+        }
+    }
+
+    func tune(_ hz: Int) {
+        guard !isSessionActive, hz != reference, (420...460).contains(hz) else { return }
+        let old = offset
+        reference = hz
+        UserDefaults.standard.set(hz, forKey: "referenceHz")
+        samples = shifted(samples, by: offset - old)
+        refreshFilter()
+        updateRange()
+    }
+
+    func analyze() -> VoiceReport {
+        let times = samples.map(\.time)
+        let pitches = samples.map { $0.midi ?? .nan }
+        return voice_analyze(times, pitches, Int32(samples.count))
+    }
     private var playbackStartedAt: Date?
     private var tapInstalled = false
     private let metronome = Metronome()
@@ -51,22 +93,23 @@ final class PitchEngine: ObservableObject {
 
     func exportMidi() -> URL? {
         guard let data = MidiExport.data(samples: chartSamples, bpm: metronomeBPM, beatsPerBar: beatsPerBar) else {
-            statusText = "还没有可导出的音高"
+            statusText = String(localized: "还没有可导出的音高")
             return nil
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(AppName.display)-旋律.mid")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(AppName.display)-melody.mid")
         do {
             try data.write(to: url, options: .atomic)
-            statusText = "已按 \(Int(metronomeBPM)) BPM 生成 MIDI"
+            statusText = String(localized: "已生成 MIDI") + " \(Int(metronomeBPM)) BPM"
             return url
         } catch {
-            statusText = "MIDI 导出失败"
+            statusText = String(localized: "MIDI 导出失败")
             return nil
         }
     }
 
     init() {
         savedTakes = SessionStore.load()
+        updateFreeHistory()
         metronome.onBeat = { [weak self] _, accent in
             self?.beatFlash = accent
         }
@@ -104,12 +147,11 @@ final class PitchEngine: ObservableObject {
         playhead = nil
         currentNote = "—"
         currentHz = 0
-        rangeText = "音域 —"
-        statusText = "点中间按钮开始录制"
+        rangeText = String(localized: "音域") + " —"
+        statusText = String(localized: "点中间按钮开始录制")
         audioURL = nil
         followLive = true
         isPaused = false
-        lastVoicedMidi = nil
         midiCenter = 64
         semitonesVisible = 24
     }
@@ -123,7 +165,7 @@ final class PitchEngine: ObservableObject {
         isPaused = true
         currentNote = "—"
         currentHz = 0
-        statusText = "已暂停，点中间继续，或点结束"
+        statusText = String(localized: "已暂停，点中间继续，或点结束")
     }
 
     func resumeSession() {
@@ -132,9 +174,9 @@ final class PitchEngine: ObservableObject {
             try audioEngine.start()
             isPaused = false
             isRecording = true
-            statusText = "正在录音，曲线会跟着声音走"
+            statusText = String(localized: "正在录音，曲线会跟着声音走")
         } catch {
-            statusText = "无法继续录音"
+            statusText = String(localized: "无法继续录音")
         }
     }
 
@@ -148,27 +190,47 @@ final class PitchEngine: ObservableObject {
 
     func saveCurrentTake() {
         guard !samples.isEmpty, let audioURL else {
-            statusText = "还没有可保存的录音"
+            statusText = String(localized: "还没有可保存的录音")
+            return
+        }
+        guard FileManager.default.fileExists(atPath: audioURL.path) else {
+            statusText = String(localized: "录音文件不存在")
+            return
+        }
+        if savedTakes.contains(where: { $0.audioFileName == audioURL.lastPathComponent }) {
+            statusText = String(localized: "这段录音已保存")
             return
         }
         let formatter = DateFormatter()
         formatter.dateFormat = "MM-dd HH:mm"
         let take = SavedTake(
-            title: "录音 \(formatter.string(from: Date()))",
+            title: String(localized: "录音") + " \(formatter.string(from: Date()))",
             createdAt: Date(),
-            samples: samples,
+            samples: shifted(samples, by: -offset),
             audioFileName: audioURL.lastPathComponent
         )
-        SessionStore.save(take)
+        do {
+            try SessionStore.save(take)
+        } catch {
+            savedTakes = SessionStore.load()
+            statusText = String(localized: "保存失败") + " · \(error.localizedDescription)"
+            return
+        }
         savedTakes = SessionStore.load()
-        statusText = "已保存 \(take.title)"
+        statusText = String(localized: "已保存") + " \(take.title)"
     }
 
     func renameTake(_ id: UUID, title: String) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, var take = savedTakes.first(where: { $0.id == id }) else { return }
         take.title = trimmed
-        SessionStore.save(take)
+        do {
+            try SessionStore.save(take)
+        } catch {
+            savedTakes = SessionStore.load()
+            statusText = String(localized: "重命名失败") + " · \(error.localizedDescription)"
+            return
+        }
         savedTakes = SessionStore.load()
     }
 
@@ -176,18 +238,27 @@ final class PitchEngine: ObservableObject {
         let removing = savedTakes.filter { ids.contains($0.id) }
         guard !removing.isEmpty else { return }
         let names = Set(removing.map(\.audioFileName))
-        SessionStore.delete(removing)
+        do {
+            try SessionStore.delete(removing)
+        } catch {
+            savedTakes = SessionStore.load()
+            statusText = String(localized: "删除失败") + " · \(error.localizedDescription)"
+            return
+        }
         savedTakes = SessionStore.load()
-        if let name = audioURL?.lastPathComponent, names.contains(name) {
+        if let name = audioURL?.lastPathComponent, names.contains(name),
+           !savedTakes.contains(where: { $0.audioFileName == name }) {
             newTake()
         }
-        statusText = removing.count == 1 ? "已删除录音记录" : "已删除 \(removing.count) 条录音记录"
+        statusText = removing.count == 1 ? String(localized: "已删除录音记录") : String(localized: "已删除的录音数量") + " \(removing.count)"
     }
 
     func open(_ take: SavedTake) {
         stopPlayback()
         stopCapture()
-        samples = take.samples
+        samples = shifted(take.samples, by: offset)
+        currentHz = 0
+        currentNote = "—"
         refreshFilter()
         elapsed = take.samples.last?.time ?? 0
         audioURL = SessionStore.audioURL(for: take)
@@ -195,7 +266,7 @@ final class PitchEngine: ObservableObject {
         followLive = false
         updateRange()
         fitVisibleRange()
-        statusText = "已打开 \(take.title)"
+        statusText = String(localized: "已打开") + " \(take.title)"
     }
 
     private func startMicrophone() {
@@ -203,7 +274,7 @@ final class PitchEngine: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 guard granted else {
-                    self.statusText = "需要麦克风权限才能检测音高"
+                    self.statusText = String(localized: "需要麦克风权限才能检测音高")
                     return
                 }
                 self.beginCapture()
@@ -212,38 +283,45 @@ final class PitchEngine: ObservableObject {
     }
 
     private func beginCapture() {
-        newTake()
+        stopPlayback()
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(metronomeRunning ? .playAndRecord : .record, mode: .measurement, options: [.defaultToSpeaker])
+            // defaultToSpeaker is valid only with playAndRecord. Pairing it with .record throws,
+            // so the microphone never starts and the screen stays on the idle prompt.
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .mixWithOthers])
             try session.setPreferredSampleRate(48_000)
             try session.setActive(true)
+            newTake()
+            if audioEngine.isRunning {
+                audioEngine.stop()
+            }
+            audioEngine.reset()
+            tapInstalled = false
 
             let input = audioEngine.inputNode
             let format = input.outputFormat(forBus: 0)
-            sampleRate = format.sampleRate == 0 ? 48_000 : format.sampleRate
-            ensureDetector(sampleRate: Float(sampleRate))
-
-            if tapInstalled {
-                input.removeTap(onBus: 0)
-                tapInstalled = false
+            guard format.channelCount > 0, format.sampleRate > 0 else {
+                statusText = String(localized: "无法启动麦克风")
+                return
             }
+            sampleRate = format.sampleRate
+            ensureDetector(sampleRate: Float(sampleRate))
             input.installTap(onBus: 0, bufferSize: 512, format: format) { [weak self] buffer, _ in
                 guard let channel = buffer.floatChannelData?[0] else { return }
                 let count = Int(buffer.frameLength)
+                guard count > 0 else { return }
                 let block = Array(UnsafeBufferPointer(start: channel, count: count))
                 Task { @MainActor in
-                    self?.consume(block)
+                    if self?.isRecording == true { self?.consume(block) }
                 }
             }
-
             tapInstalled = true
             try audioEngine.start()
             isRecording = true
             isPaused = false
-            statusText = "正在录音，曲线会跟着声音走"
+            statusText = String(localized: "正在录音，曲线会跟着声音走")
         } catch {
-            statusText = "无法启动麦克风"
+            statusText = String(localized: "无法启动麦克风")
             isRecording = false
         }
     }
@@ -263,6 +341,8 @@ final class PitchEngine: ObservableObject {
         }
         isRecording = false
         isPaused = false
+        currentHz = 0
+        currentNote = "—"
         if let detector {
             pitch_detector_reset(detector)
         }
@@ -270,7 +350,7 @@ final class PitchEngine: ObservableObject {
 
     private func finishTake() {
         guard !pcm.isEmpty else {
-            statusText = "没有录到声音"
+            statusText = String(localized: "没有录到声音")
             return
         }
         let url = SessionStore.directory.appendingPathComponent("\(UUID().uuidString).wav")
@@ -281,15 +361,15 @@ final class PitchEngine: ObservableObject {
             followLive = false
             updateRange()
             fitVisibleRange()
-            statusText = "录音结束，可播放回看，也可左右拖动和双指缩放"
+            statusText = String(localized: "录音结束，可播放回看，也可左右拖动和双指缩放")
         } catch {
-            statusText = "录音保存失败"
+            statusText = String(localized: "录音保存失败")
         }
     }
 
     private func startPlayback() {
         guard let audioURL else {
-            statusText = "还没有可播放的录音"
+            statusText = String(localized: "还没有可播放的录音")
             return
         }
         do {
@@ -300,14 +380,14 @@ final class PitchEngine: ObservableObject {
             playbackStartedAt = Date()
             playhead = 0
             isPlaying = true
-            statusText = "正在回放"
+            statusText = String(localized: "正在回放")
             playTimer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in
                 Task { @MainActor in
                     self?.tickPlayback()
                 }
             }
         } catch {
-            statusText = "无法播放录音"
+            statusText = String(localized: "无法播放录音")
         }
     }
 
@@ -320,7 +400,7 @@ final class PitchEngine: ObservableObject {
         }
         if !player.isPlaying && (playhead ?? 0) > 0.2 {
             stopPlayback()
-            statusText = "回放结束"
+            statusText = String(localized: "回放结束")
         }
     }
 
@@ -334,31 +414,26 @@ final class PitchEngine: ObservableObject {
     }
 
     private func ensureDetector(sampleRate: Float) {
-        if detector == nil {
-            detector = pitch_detector_create(sampleRate)
-        } else {
-            pitch_detector_reset(detector)
-        }
+        if let detector { pitch_detector_destroy(detector) }
+        detector = pitch_detector_create(sampleRate)
     }
 
-    private func consume(_ block: [Float]) {
+    private func consume(_ block: [Float], importing: Bool = false) {
         guard let detector else { return }
-        pcm.append(contentsOf: block)
+        if !importing { pcm.append(contentsOf: block) }
         sampleCursor += block.count
         let reading = block.withUnsafeBufferPointer { buffer in
             pitch_detector_process(detector, buffer.baseAddress, Int32(buffer.count))
         }
         let time = Double(sampleCursor) / sampleRate
         elapsed = time
+        if importing {
+            let midi = reading.voiced != 0 ? PitchMath.midi(fromHz: reading.frequency_hz) + offset : nil
+            samples.append(PitchSample(time: time, midi: midi))
+            return
+        }
         if reading.voiced != 0 {
-            var midi = PitchMath.midi(fromHz: reading.frequency_hz)
-            if let lastVoicedMidi {
-                let delta = midi - lastVoicedMidi
-                if abs(abs(delta) - 12) < 1.2 {
-                    midi -= delta > 0 ? 12 : -12
-                }
-            }
-            lastVoicedMidi = midi
+            let midi = PitchMath.midi(fromHz: reading.frequency_hz) + offset
             samples.append(PitchSample(time: time, midi: midi))
             refreshFilter()
             publishCurrentPitch()
@@ -376,7 +451,7 @@ final class PitchEngine: ObservableObject {
         curveFilterEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: "curveFilterEnabled")
         refreshFilter()
-        publishCurrentPitch()
+        if isRecording { publishCurrentPitch() }
         updateRange()
     }
 
@@ -421,7 +496,7 @@ final class PitchEngine: ObservableObject {
         guard pressedKey != midi else { return }
         pressedKey = midi
         prepareKeyAudio()
-        keyTone.play(midi: midi)
+        keyTone.play(midi: midi, reference: reference)
     }
 
     func releaseKey() {
@@ -453,9 +528,10 @@ final class PitchEngine: ObservableObject {
             let block = 960
             while cursor < decoded.samples.count {
                 let end = min(decoded.samples.count, cursor + block)
-                consume(Array(decoded.samples[cursor..<end]))
+                consume(Array(decoded.samples[cursor..<end]), importing: true)
                 cursor = end
             }
+            refreshFilter()
             let destination = SessionStore.directory.appendingPathComponent("\(UUID().uuidString).\(url.pathExtension.isEmpty ? "wav" : url.pathExtension)")
             if url.pathExtension.lowercased() == "wav" {
                 try SessionStore.writeWav(samples: decoded.samples, sampleRate: decoded.sampleRate, to: destination)
@@ -467,32 +543,37 @@ final class PitchEngine: ObservableObject {
             followLive = false
             updateRange()
             fitVisibleRange()
-            statusText = "已从音频文件识别音高"
+            statusText = String(localized: "已从音频文件识别音高")
         } catch {
-            statusText = "无法识别这个音频文件"
+            statusText = String(localized: "无法识别这个音频文件")
         }
     }
 
     private func startMetronome() {
-        try? AVAudioSession.sharedInstance().setCategory(isRecording ? .playAndRecord : .playback, options: [.defaultToSpeaker, .mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
+        let session = AVAudioSession.sharedInstance()
+        if isRecording || isPaused {
+            try? session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .mixWithOthers])
+        } else {
+            try? session.setCategory(.playback, options: [.mixWithOthers])
+        }
+        try? session.setActive(true)
         metronome.start(bpm: metronomeBPM, beatsPerBar: beatsPerBar)
         metronomeRunning = true
-        statusText = "节拍器 \(Int(metronomeBPM)) BPM"
+        statusText = String(localized: "节拍器") + " \(Int(metronomeBPM)) BPM"
     }
 
     private func refreshFilter() {
-        filteredSamples = CurveFilter.apply(samples)
+        filteredSamples = curveFilterEnabled ? CurveFilter.apply(samples) : []
     }
 
     private func publishCurrentPitch() {
-        guard let midi = chartSamples.last(where: { $0.midi != nil })?.midi else {
+        guard let midi = chartSamples.last?.midi else {
             currentNote = "—"
             currentHz = 0
             return
         }
         currentNote = PitchMath.noteName(midi: midi)
-        currentHz = Float(440.0 * pow(2.0, (midi - 69.0) / 12.0))
+        currentHz = Float(Double(reference) * pow(2.0, (midi - 69.0) / 12.0))
         currentCents = PitchMath.cents(midi: midi)
     }
 
@@ -538,9 +619,9 @@ final class PitchEngine: ObservableObject {
     private func updateRange() {
         let voiced = chartSamples.compactMap(\.midi)
         guard let low = voiced.min(), let high = voiced.max() else {
-            rangeText = "音域 —"
+            rangeText = String(localized: "音域") + " —"
             return
         }
-        rangeText = "音域 \(PitchMath.noteName(midi: low)) – \(PitchMath.noteName(midi: high))"
+        rangeText = String(localized: "音域") + " \(PitchMath.noteName(midi: low)) – \(PitchMath.noteName(midi: high))"
     }
 }

@@ -9,7 +9,7 @@ final class KeyTonePlayer {
     private var activeNote: UInt8?
     private var ready = false
     private var fallback: AVAudioPlayer?
-    private var fallbackCache: [Int: URL] = [:]
+    private var reference = 440
 
     init() {
         engine.attach(sampler)
@@ -17,12 +17,14 @@ final class KeyTonePlayer {
         engine.mainMixerNode.outputVolume = 0.8
     }
 
-    func play(midi: Int) {
+    func play(midi: Int, reference: Int) {
+        self.reference = reference
         let note = UInt8(min(96, max(24, midi)))
         if prepareSampler() {
             if let activeNote, activeNote != note {
                 sampler.stopNote(activeNote, onChannel: 0)
             }
+            sampler.globalTuning = 1200 * log2(Float(reference) / 440)
             sampler.startNote(note, withVelocity: 92, onChannel: 0)
             activeNote = note
             return
@@ -85,19 +87,17 @@ final class KeyTonePlayer {
     }
 
     private func fallbackURL(midi: Int) -> URL {
-        if let cached = fallbackCache[midi] { return cached }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("key-\(midi).wav")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("key-\(reference)-\(midi).wav")
         if !FileManager.default.fileExists(atPath: url.path) {
             try? SessionStore.writeWav(samples: fallbackSamples(midi: midi), sampleRate: 22_050, to: url)
         }
-        fallbackCache[midi] = url
         return url
     }
 
     private func fallbackSamples(midi: Int) -> [Float] {
         let rate = 22_050.0
         let count = Int(rate * 0.42)
-        let hz = 440.0 * pow(2.0, (Double(midi) - 69.0) / 12.0)
+        let hz = Double(reference) * pow(2.0, (Double(midi) - 69.0) / 12.0)
         return (0..<count).map { index in
             let t = Double(index) / rate
             let attack = min(1, t * 80)

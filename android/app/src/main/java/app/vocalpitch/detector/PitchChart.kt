@@ -307,7 +307,11 @@ fun PitchChart(
         val path = Path()
         var drawing = false
         var previousTime = -1.0
-        samples.forEach { sample ->
+        // Include one point beyond each edge so crossing segments remain visible.
+        val firstPoint = (samples.indexAtTime(origin) - 1).coerceAtLeast(0)
+        val endPoint = (samples.indexAtTime(origin + secondsVisible) + 1).coerceAtMost(samples.size)
+        for (index in firstPoint until endPoint) {
+            val sample = samples[index]
             val midi = sample.midi
             if (midi == null) {
                 drawing = false
@@ -507,11 +511,19 @@ private fun keyPath(left: Float, top: Float, right: Float, bottom: Float, radius
     }
 }
 
+private fun List<PitchSample>.indexAtTime(time: Double): Int {
+    val index = binarySearchBy(time) { it.time }
+    return if (index >= 0) index else -index - 1
+}
+
 private fun highlightedMidi(samples: List<PitchSample>, playhead: Double?): Int? {
     if (playhead != null) {
-        val nearest = samples.minByOrNull { kotlin.math.abs(it.time - playhead) }
+        val index = samples.indexAtTime(playhead)
+        val nearest = listOfNotNull(samples.getOrNull(index - 1), samples.getOrNull(index))
+            .minByOrNull { kotlin.math.abs(it.time - playhead) }
         nearest?.midi?.let { return it.roundToInt() }
     }
+    if (samples is LiveCurve.Snapshot) return samples.latest?.roundToInt()
     return samples.lastOrNull { it.midi != null }?.midi?.roundToInt()
 }
 

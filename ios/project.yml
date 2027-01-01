@@ -7,18 +7,35 @@ options:
 settings:
   SWIFT_VERSION: "5.0"
   CLANG_ENABLE_MODULES: YES
+packages:
+  RevenueCat:
+    url: https://github.com/RevenueCat/purchases-ios-spm
+    exactVersion: 5.114.0
 targets:
   PitchDetector:
     type: application
+    dependencies:
+      - package: RevenueCat
+        product: RevenueCat
+      - package: RevenueCat
+        product: RevenueCatUI
     platform: iOS
     sources:
       - path: PitchDetector
+      - path: ../shared/paywall/Lifetime.json
+        buildPhase: resources
       - path: ../core/src/pitch_detector.c
+      - path: ../core/src/voice_analysis.c
+      - path: ../core/src/midi_export.c
+      - path: ../core/include/midi_export.h
+        headerVisibility: project
       - path: ../core/include/pitch_detector.h
         headerVisibility: project
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.ethantam.vocalpitchdetector
+      REVENUECAT_IOS_KEY: appl_soQskixRqRlpuHaUZcnkfzDBaSS
       PRODUCT_NAME: PitchDetector
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       INFOPLIST_FILE: PitchDetector/Info.plist
       GENERATE_INFOPLIST_FILE: NO
       TARGETED_DEVICE_FAMILY: "1,2"
@@ -30,8 +47,10 @@ targets:
     info:
       path: PitchDetector/Info.plist
       properties:
+        RevenueCatAPIKey: "$(REVENUECAT_IOS_KEY)"
         CFBundleDisplayName: 唱歌音调仪-音准检测
-        NSMicrophoneUsageDescription: 需要使用麦克风来检测唱歌的音高。
+        CFBundleVersion: "2"
+        NSMicrophoneUsageDescription: Allow microphone access to detect your singing pitch and record your voice on this device.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

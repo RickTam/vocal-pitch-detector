@@ -5,14 +5,18 @@ plugins {
 }
 
 android {
+    sourceSets["main"].assets.srcDir("../../shared/paywall")
     namespace = "app.vocalpitch.detector"
     compileSdk = 35
+    buildToolsVersion = "35.0.0"
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.ethantam.vocalpitchdetector"
         minSdk = 26
         targetSdk = 35
+        val sdkKey = providers.gradleProperty("REVENUECAT_ANDROID_KEY").getOrElse("goog_hJQTCSbBuaUNyXDNgrKlTrxPnHL").trim()
+        buildConfigField("String", "REVENUECAT_KEY", "\"$sdkKey\"")
         versionCode = 1
         versionName = "0.1.0"
         externalNativeBuild {
@@ -38,6 +42,7 @@ android {
     }
 
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 
@@ -49,6 +54,9 @@ android {
 }
 
 dependencies {
+    implementation("com.revenuecat.purchases:purchases-ui:9.15.1")
+    implementation("com.revenuecat.purchases:purchases:9.15.1")
+    testImplementation("junit:junit:4.13.2")
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")

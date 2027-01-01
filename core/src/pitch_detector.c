@@ -18,7 +18,7 @@ struct PitchDetector {
     int filled;
     float yin[WINDOW_SIZE / 2];
     float smoothed_hz;
-    int voiced_frames;
+    int octave_direction;
 };
 
 static void clear_reading(PitchReading *reading) {
@@ -153,7 +153,7 @@ void pitch_detector_reset(PitchDetector *detector) {
     memset(detector->window, 0, sizeof(detector->window));
     detector->filled = 0;
     detector->smoothed_hz = 0.0f;
-    detector->voiced_frames = 0;
+    detector->octave_direction = 0;
 }
 
 PitchReading pitch_detector_process(PitchDetector *detector, const float *samples, int count) {
@@ -192,7 +192,7 @@ PitchReading pitch_detector_process(PitchDetector *detector, const float *sample
     reading.rms = rms;
 
     if (rms < RMS_GATE) {
-        detector->voiced_frames = 0;
+        detector->octave_direction = 0;
         detector->smoothed_hz = 0.0f;
         return reading;
     }
@@ -201,19 +201,22 @@ PitchReading pitch_detector_process(PitchDetector *detector, const float *sample
     reading.clarity = clarity;
 
     if (frequency < MIN_HZ || frequency > MAX_HZ || clarity < CLARITY_GATE) {
-        detector->voiced_frames = 0;
+        detector->octave_direction = 0;
         detector->smoothed_hz = 0.0f;
         return reading;
     }
 
-    if (detector->smoothed_hz <= 0.0f) {
-        detector->smoothed_hz = frequency;
+    // Suppress one isolated octave error, but accept a sustained jump in
+    // either direction. Silence clears the anchor. Never average across notes.
+    float last = detector->smoothed_hz;
+    float delta = last > 0 ? 12 * log2f(frequency / last) : 0;
+    int direction = fabsf(fabsf(delta)-12) < 1.2f ? (delta > 0 ? 1 : -1) : 0;
+    if (direction && detector->octave_direction != direction) {
+        detector->octave_direction = direction;
     } else {
-        detector->smoothed_hz = detector->smoothed_hz * 0.2f + frequency * 0.8f;
-    }
-    detector->voiced_frames += 1;
-    if (detector->voiced_frames < 1) {
-        return reading;
+        detector->octave_direction = 0;
+        detector->smoothed_hz = last > 0 && fabsf(delta) < 1 ?
+            last * 0.2f + frequency * 0.8f : frequency;
     }
 
     reading.voiced = 1;

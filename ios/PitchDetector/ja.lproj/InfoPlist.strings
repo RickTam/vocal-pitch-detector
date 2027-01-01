@@ -1,0 +1,2 @@
+"CFBundleDisplayName" = "歌の音程チェッカー";
+"NSMicrophoneUsageDescription" = "マイクへのアクセスを許可して、歌っている音符を検出し、このデバイスであなたの声を録音します。";

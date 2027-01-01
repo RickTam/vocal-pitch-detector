@@ -1,0 +1,2 @@
+"CFBundleDisplayName" = "Afinador de canto";
+"NSMicrophoneUsageDescription" = "Permita el acceso al micrófono para detectar las notas que canta y grabar su voz en este dispositivo.";

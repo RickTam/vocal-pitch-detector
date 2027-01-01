@@ -23,16 +23,28 @@ enum SessionStore {
             .sorted { $0.createdAt > $1.createdAt }
     }
 
-    static func save(_ take: SavedTake) {
+    static func save(_ take: SavedTake) throws {
         let url = directory.appendingPathComponent("\(take.id.uuidString).json")
-        guard let data = try? JSONEncoder().encode(take) else { return }
-        try? data.write(to: url, options: .atomic)
+        let data = try JSONEncoder().encode(take)
+        try data.write(to: url, options: .atomic)
     }
 
-    static func delete(_ takes: [SavedTake]) {
+    static func delete(_ takes: [SavedTake]) throws {
+        let manager = FileManager.default
+        var unused = Set(takes.map(\.audioFileName))
+        let ids = Set(takes.map(\.id))
+        // Verify references before removing anything. An unreadable index may own audio.
+        for url in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            where url.pathExtension == "json" {
+            let record = try JSONDecoder().decode(SavedTake.self, from: Data(contentsOf: url))
+            if !ids.contains(record.id) { unused.remove(record.audioFileName) }
+        }
         for take in takes {
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent("\(take.id.uuidString).json"))
-            try? FileManager.default.removeItem(at: audioURL(for: take))
+            try manager.removeItem(at: directory.appendingPathComponent("\(take.id.uuidString).json"))
+        }
+        for name in unused {
+            let url = directory.appendingPathComponent(name)
+            if manager.fileExists(atPath: url.path) { try manager.removeItem(at: url) }
         }
     }
 

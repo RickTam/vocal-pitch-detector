@@ -1,1 +1,2 @@
-CFBundleDisplayName = "唱歌音调仪-音准检测";
+"CFBundleDisplayName" = "唱歌音调仪-音准检测";
+"NSMicrophoneUsageDescription" = "使用麦克风检测你的歌声音高，并在你录制时将声音保存在本机。";

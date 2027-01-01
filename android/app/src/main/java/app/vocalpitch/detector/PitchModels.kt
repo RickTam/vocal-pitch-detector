@@ -15,6 +15,7 @@ data class SavedTake(
     val createdAt: Long,
     val samples: List<PitchSample>,
     val audioFileName: String,
+    val archived: Boolean = false,
 )
 
 object PitchMath {
@@ -34,10 +35,10 @@ object PitchMath {
     fun cents(midi: Double): Double = (midi - midi.roundToInt()) * 100.0
 }
 
-enum class KeyboardSize(val title: String, val widthDp: Int) {
-    Small("小", 36),
-    Medium("中", 46),
-    Large("大", 60),
+enum class KeyboardSize(val title: Int, val widthDp: Int) {
+    Small(R.string.small, 36),
+    Medium(R.string.medium, 46),
+    Large(R.string.large, 60),
     ;
 
     companion object {
@@ -56,3 +57,11 @@ enum class KeyboardSize(val title: String, val widthDp: Int) {
         }
     }
 }
+
+// Stored curves always use A440; only the working copy uses the user's reference.
+internal fun tuningOffset(reference: Int) = 12 * log2(440.0 / reference)
+internal fun List<PitchSample>.shifted(delta: Double) =
+    if (delta == 0.0) this else map { it.copy(midi = it.midi?.plus(delta)) }
+
+internal fun List<PitchSample>.times() = DoubleArray(size) { get(it).time }
+internal fun List<PitchSample>.pitches() = DoubleArray(size) { get(it).midi ?: Double.NaN }

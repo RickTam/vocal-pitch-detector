@@ -1,6 +1,16 @@
 package app.vocalpitch.detector
 
+import androidx.compose.ui.res.stringResource
 import android.Manifest
+import kotlin.math.roundToInt
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.os.Bundle
@@ -55,6 +65,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +87,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -87,6 +100,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configurePurchases(applicationContext)
         enableEdgeToEdge()
         val preferences = getSharedPreferences("pitch-detector", MODE_PRIVATE)
         setContent {
@@ -105,6 +119,7 @@ class MainActivity : ComponentActivity() {
             }
             MaterialTheme(colorScheme = if (dark) MonitorPalette.darkScheme else MonitorPalette.lightScheme) {
                 val state by viewModel.state.collectAsState()
+                val context = LocalContext.current
                 val permissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
                 ) { granted -> viewModel.onPermissionResult(granted) }
@@ -117,8 +132,12 @@ class MainActivity : ComponentActivity() {
                         preferences.edit().putString("appearance", next.storageValue).apply()
                     },
                     onRecord = {
-                        if (state.recording || state.paused) viewModel.toggleRecordPause()
-                        else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        when {
+                            state.recording || state.paused -> viewModel.toggleRecordPause()
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ->
+                                viewModel.onPermissionResult(true)
+                            else -> permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
                     },
                     onEnd = viewModel::endSession,
                     onNew = { viewModel.newTake() },
@@ -138,6 +157,8 @@ class MainActivity : ComponentActivity() {
                     onImportAudio = viewModel::importAudio,
                     onKeyDown = viewModel::playKey,
                     onKeyUp = viewModel::releaseKey,
+                    onTune = viewModel::tune,
+                    onExportMidi = { exportMidi(state) },
                     onExportAudio = {
                         viewModel.currentAudioFile()?.let { file ->
                             shareFile(file, "audio/wav")
@@ -149,6 +170,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun exportMidi(state: PitchUiState) {
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val curve = state.chartSamples
+                    val bytes = PitchNative.exportMidi(curve.times(), curve.pitches(), state.metronomeBPM, state.beatsPerBar)
+                        ?: return@runCatching null
+                    java.io.File.createTempFile("VocalPitch-", ".mid", cacheDir).apply { writeBytes(bytes) }
+                }
+            }
+            val file = result.getOrNull()
+            if (file != null) shareFile(file, "audio/midi")
+            else android.widget.Toast.makeText(this@MainActivity,
+                if (result.isFailure) getString(R.string.midi_failed) else getString(R.string.short_notes), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun shareFile(file: java.io.File, mime: String) {
         val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -156,7 +194,7 @@ class MainActivity : ComponentActivity() {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        startActivity(Intent.createChooser(intent, "导出"))
+        startActivity(Intent.createChooser(intent, getString(R.string.purchase_export)))
     }
 
     private fun openVocalFit() {
@@ -183,7 +221,7 @@ private fun PitchScreen(
     onEnd: () -> Unit,
     onNew: () -> Unit,
     onPlay: () -> Unit,
-    onSave: () -> Unit,
+    onSave: () -> Boolean,
     onOpen: (SavedTake) -> Unit,
     onRename: (String, String) -> Unit,
     onDeleteTakes: (Set<String>) -> Unit,
@@ -198,6 +236,8 @@ private fun PitchScreen(
     onImportAudio: (android.net.Uri) -> Unit,
     onKeyDown: (Int) -> Unit,
     onKeyUp: () -> Unit,
+    onTune: (Int) -> Unit,
+    onExportMidi: () -> Unit,
     onExportAudio: () -> Unit,
     onOpenVocalFit: () -> Unit,
 ) {
@@ -209,6 +249,12 @@ private fun PitchScreen(
     var bottomBarHeight by remember { mutableFloatStateOf(0f) }
     var showArchive by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
+    val sessionActive = state.recording || state.paused
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val access = remember { LifetimeAccess(scope) }
+    var showReport by remember { mutableStateOf(false) }
+    val canPrompt by androidx.compose.runtime.rememberUpdatedState(!sessionActive)
+    LaunchedEffect(Unit) { access.refresh() }
     var draggingChart by remember { mutableStateOf(false) }
     val easedCenter by animateFloatAsState(
         targetValue = midiCenter.toFloat(),
@@ -290,32 +336,34 @@ private fun PitchScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = { showArchive = true }) {
-                    Icon(Icons.Filled.Archive, contentDescription = "存档")
+                    Icon(Icons.Filled.Archive, contentDescription = stringResource(R.string.archive))
                 }
                 Text(state.currentNote, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    when {
-                        state.currentHz > 0f -> String.format("%.0f Hz  %+.0f", state.currentHz, state.currentCents)
-                        state.recording -> "录音中"
-                        state.paused -> "已暂停"
-                        state.playing -> "回放中"
-                        state.samples.isNotEmpty() -> "可回看"
-                        else -> "等待声音"
-                    },
-                    modifier = Modifier
-                        .padding(start = 8.dp)
-                        .weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                Text(state.rangeText, style = MaterialTheme.typography.labelSmall)
+                if (state.currentHz > 0) {
+                    TuningMeter(state, Modifier.weight(1f).padding(horizontal = 12.dp))
+                } else {
+                    Text(
+                        when {
+                            state.recording -> stringResource(R.string.recording)
+                            state.paused -> stringResource(R.string.paused)
+                            state.playing -> stringResource(R.string.playing)
+                            state.samples.isNotEmpty() -> stringResource(R.string.ready)
+                            else -> state.statusText.ifEmpty { stringResource(R.string.waiting) }
+                        },
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                    Text(stringResource(R.string.range_label) + " " + state.rangeText, style = MaterialTheme.typography.labelSmall)
+                }
                 IconButton(onClick = { showTools = true }) {
-                    Icon(Icons.Filled.Tune, contentDescription = "设置")
+                    Icon(Icons.Filled.Tune, contentDescription = stringResource(R.string.settings))
                 }
             }
             Box(modifier = Modifier.weight(1f))
-            val sessionActive = state.recording || state.paused
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -326,26 +374,26 @@ private fun PitchScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DockIcon(
-                    label = "新建",
+                    label = stringResource(R.string.new_take),
                     enabled = !sessionActive,
                     onClick = onNew,
                     modifier = Modifier.weight(1f),
-                ) { Icon(Icons.Filled.Add, contentDescription = "新建") }
+                ) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_take)) }
                 DockIcon(
-                    label = if (state.playing) "暂停回放" else "播放",
+                    label = if (state.playing) stringResource(R.string.pause_play) else stringResource(R.string.play),
                     enabled = !sessionActive,
                     onClick = onPlay,
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
                         if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (state.playing) "暂停回放" else "播放",
+                        contentDescription = if (state.playing) stringResource(R.string.pause_play) else stringResource(R.string.play),
                     )
                 }
                 val recordLabel = when {
-                    state.recording -> "暂停"
-                    state.paused -> "继续"
-                    else -> "录制"
+                    state.recording -> stringResource(R.string.pause)
+                    state.paused -> stringResource(R.string.resume)
+                    else -> stringResource(R.string.record)
                 }
                 Box(
                     modifier = Modifier
@@ -374,17 +422,21 @@ private fun PitchScreen(
                     }
                 }
                 DockIcon(
-                    label = "结束",
+                    label = stringResource(R.string.stop),
                     enabled = sessionActive,
                     onClick = onEnd,
                     modifier = Modifier.weight(1f),
-                ) { Icon(Icons.Filled.Stop, contentDescription = "结束") }
+                ) { Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.stop)) }
                 DockIcon(
-                    label = "保存",
+                    label = stringResource(R.string.save),
                     enabled = !sessionActive && state.samples.isNotEmpty(),
-                    onClick = onSave,
+                    onClick = {
+                        if (onSave() && state.savedTakes.count { !it.archived } >= FREE_LIMIT) {
+                            access.request({ canPrompt && !showTools && !showArchive })
+                        }
+                    },
                     modifier = Modifier.weight(1f),
-                ) { Icon(Icons.Filled.Save, contentDescription = "保存") }
+                ) { Icon(Icons.Filled.Save, contentDescription = stringResource(R.string.save)) }
             }
         }
     }
@@ -398,22 +450,23 @@ private fun PitchScreen(
             onDismissRequest = { showArchive = false },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("录音记录", modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.takes), modifier = Modifier.weight(1f))
                     TextButton(
                         onClick = {
                             selecting = !selecting
                             selected = emptySet()
                         },
                         enabled = state.savedTakes.isNotEmpty() || selecting,
-                    ) { Text(if (selecting) "完成" else "选择") }
+                    ) { Text(if (selecting) stringResource(R.string.done) else stringResource(R.string.select)) }
                 }
             },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     if (state.savedTakes.isEmpty()) {
-                        Text("还没有保存的录音")
+                        Text(stringResource(R.string.empty))
                     } else {
-                        state.savedTakes.forEach { take ->
+                        val visible = if (access.unlocked) state.savedTakes else state.savedTakes.filterNot { it.archived }
+                        visible.forEach { take ->
                             ArchiveRow(
                                 title = take.title,
                                 selecting = selecting,
@@ -432,6 +485,12 @@ private fun PitchScreen(
                                 },
                             )
                         }
+                        if (!selecting && visible.size < state.savedTakes.size) {
+                            TextButton(
+                                enabled = !sessionActive && !access.busy,
+                                onClick = { access.request({ canPrompt && showArchive }) },
+                            ) { Text(stringResource(R.string.purchase_history)) }
+                        }
                     }
                 }
             },
@@ -447,32 +506,32 @@ private fun PitchScreen(
                             contentColor = Color(0xFFD92D20),
                             disabledContentColor = Color(0xFFD92D20).copy(alpha = 0.35f),
                         ),
-                    ) { Text("删除") }
+                    ) { Text(stringResource(R.string.delete)) }
                 } else {
-                    TextButton(onClick = { showArchive = false }) { Text("关闭") }
+                    TextButton(onClick = { showArchive = false }) { Text(stringResource(R.string.close)) }
                 }
             },
         )
         renaming?.let { take ->
             AlertDialog(
                 onDismissRequest = { renaming = null },
-                title = { Text("重命名") },
+                title = { Text(stringResource(R.string.rename)) },
                 text = {
                     OutlinedTextField(
                         value = renameText,
                         onValueChange = { renameText = it },
                         singleLine = true,
-                        label = { Text("名称") },
+                        label = { Text(stringResource(R.string.name)) },
                     )
                 },
                 confirmButton = {
                     TextButton(onClick = {
                         onRename(take.id, renameText)
                         renaming = null
-                    }) { Text("完成") }
+                    }) { Text(stringResource(R.string.done)) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { renaming = null }) { Text("取消") }
+                    TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.cancel)) }
                 },
             )
         }
@@ -481,47 +540,72 @@ private fun PitchScreen(
     if (showTools) {
         AlertDialog(
             onDismissRequest = { showTools = false },
-            title = { Text("设置") },
+            title = { Text(stringResource(R.string.settings)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text("主题")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("A4 · ${state.reference} Hz", modifier = Modifier.weight(1f))
+                        TextButton(enabled = !sessionActive && state.reference > 420, onClick = { onTune(state.reference - 1) }) { Text("−") }
+                        TextButton(enabled = !sessionActive && state.reference < 460, onClick = { onTune(state.reference + 1) }) { Text("+") }
+                    }
+                    if (state.reference != 440) TextButton(enabled = !sessionActive, onClick = { onTune(440) }) { Text(stringResource(R.string.reset)) }
+                    Text(stringResource(R.string.guide), style = MaterialTheme.typography.bodySmall)
+                    if (state.samples.isNotEmpty()) {
+                        TextButton(enabled = !sessionActive, onClick = { showReport = !showReport }) {
+                            Text(if (showReport && !sessionActive) stringResource(R.string.collapse) else stringResource(R.string.analyze))
+                        }
+                        if (showReport && !sessionActive) VocalResults(state.samples)
+                    }
+                    Text(if (access.unlocked) stringResource(R.string.purchase_unlocked) else
+                        stringResource(R.string.purchase_free))
+                    TextButton(enabled = access.configured && !sessionActive && !access.busy, onClick = access::restore) {
+                        Text(stringResource(R.string.purchase_restore))
+                    }
+                    Text(stringResource(R.string.theme))
                     Row {
                         AppearancePreference.entries.forEach { option ->
-                            TextButton(onClick = { onAppearance(option) }) {
-                                Text(if (appearance == option) "· ${option.title}" else option.title)
+                            TextButton(modifier = Modifier.weight(1f), onClick = { onAppearance(option) }) {
+                                Text(if (appearance == option) "· ${stringResource(option.title)}" else stringResource(option.title))
                             }
                         }
                     }
-                    ToolSwitch("曲线滤波", state.curveFilterEnabled, onCurveFilter)
-                    ToolSwitch("锁定纵向滚动", state.lockVertical, onLockVertical)
-                    ToolSwitch("横轴节拍刻度", state.beatGridEnabled, onBeatGrid)
-                    Text("键盘尺寸")
+                    ToolSwitch(stringResource(R.string.filter_curve), state.curveFilterEnabled, onCurveFilter)
+                    ToolSwitch(stringResource(R.string.lock_scroll), state.lockVertical, onLockVertical)
+                    ToolSwitch(stringResource(R.string.beat_grid), state.beatGridEnabled, onBeatGrid)
+                    Text(stringResource(R.string.keys))
                     Row {
                         KeyboardSize.entries.forEach { size ->
-                            TextButton(onClick = { onKeyboardSize(size) }) {
-                                Text(if (state.keyboardSize == size) "· ${size.title}" else size.title)
+                            TextButton(modifier = Modifier.weight(1f), onClick = { onKeyboardSize(size) }) {
+                                Text(if (state.keyboardSize == size) "· ${stringResource(size.title)}" else stringResource(size.title))
                             }
                         }
                     }
-                    Text("速度 ${state.metronomeBPM.toInt()} BPM")
+                    Text(stringResource(R.string.tempo) + " ${state.metronomeBPM.toInt()} BPM")
                     Row {
                         TextButton(onClick = { onBPM(state.metronomeBPM - 1) }) { Text("−") }
                         TextButton(onClick = { onBPM(state.metronomeBPM + 1) }) { Text("+") }
                     }
-                    Text("每小节 ${state.beatsPerBar}")
+                    Text(stringResource(R.string.bar) + " ${state.beatsPerBar}")
                     Row {
                         listOf(2, 3, 4).forEach { beats ->
                             TextButton(onClick = { onBeatsPerBar(beats) }) { Text("$beats") }
                         }
                     }
                     TextButton(onClick = onMetronome) {
-                        Text(if (state.metronomeRunning) "停止节拍器" else "开始节拍器")
+                        Text(if (state.metronomeRunning) stringResource(R.string.stop_click) else stringResource(R.string.start_click))
                     }
                     TextButton(onClick = {
                         showTools = false
                         audioPicker.launch(arrayOf("audio/*"))
-                    }) { Text("导入音频并识别音高") }
-                    TextButton(onClick = onExportAudio) { Text("导出当前音频") }
+                    }) { Text(stringResource(R.string.import_audio)) }
+                    TextButton(
+                        enabled = !sessionActive && !access.busy && state.samples.isNotEmpty(),
+                        onClick = { access.request({ canPrompt && showTools }, onExportAudio) },
+                    ) { Text(stringResource(R.string.purchase_audio)) }
+                    TextButton(
+                        enabled = !sessionActive && !access.busy && state.chartSamples.any { it.midi != null },
+                        onClick = { access.request({ canPrompt && showTools }, onExportMidi) },
+                    ) { Text(stringResource(R.string.purchase_midi)) }
                     VocalFitGuide(dark = dark, onOpen = {
                         showTools = false
                         onOpenVocalFit()
@@ -529,10 +613,11 @@ private fun PitchScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showTools = false }) { Text("关闭") }
+                TextButton(onClick = { showTools = false }) { Text(stringResource(R.string.close)) }
             },
         )
     }
+    PurchaseDialogs(access)
 }
 
 @Composable
@@ -573,14 +658,14 @@ private fun ArchiveRow(
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(
-                text = { Text("重命名") },
+                text = { Text(stringResource(R.string.rename)) },
                 onClick = {
                     menu = false
                     onRename()
                 },
             )
             DropdownMenuItem(
-                text = { Text("删除", color = Color(0xFFD92D20)) },
+                text = { Text(stringResource(R.string.delete), color = Color(0xFFD92D20)) },
                 onClick = {
                     menu = false
                     onDelete()
@@ -622,14 +707,14 @@ private fun VocalFitGuide(dark: Boolean, onOpen: () -> Unit) {
             modifier = Modifier.padding(top = 16.dp),
         )
         Text(
-            "让学唱歌更简单",
+            stringResource(R.string.learn),
             color = slogan,
             fontSize = 18.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(top = 6.dp),
         )
         Text(
-            "按你的音域安排，打开就能唱。",
+            stringResource(R.string.learn_detail),
             color = note,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
@@ -637,7 +722,7 @@ private fun VocalFitGuide(dark: Boolean, onOpen: () -> Unit) {
             modifier = Modifier.padding(top = 10.dp),
         )
         Text(
-            "打开 VocalFit",
+            stringResource(R.string.open_fit),
             color = buttonInk,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
@@ -677,4 +762,42 @@ private fun DockIcon(
     ) {
         icon()
     }
+}
+
+@Composable
+private fun TuningMeter(state: PitchUiState, modifier: Modifier) {
+    val cents = state.currentCents
+    val inTune = kotlin.math.abs(cents) <= 10
+    val color = if (inTune) Color(0xFF269C72) else Color(0xFFE18C35)
+    val label = if (inTune) stringResource(R.string.in_tune) else if (cents < 0) stringResource(R.string.flat_note) else stringResource(R.string.sharp_note)
+    Column(modifier) {
+        Text(String.format("%.0f Hz  %+.0f ¢ · %s", state.currentHz, cents, label),
+            style = MaterialTheme.typography.labelMedium, maxLines = 2)
+        Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+            val y = size.height / 2
+            drawLine(Color.Gray.copy(alpha = 0.35f), Offset(0f, y), Offset(size.width, y), 4.dp.toPx(), StrokeCap.Round)
+            drawLine(Color(0x80269C72), Offset(size.width*0.4f, y), Offset(size.width*0.6f, y), 6.dp.toPx())
+            val x = size.width * (0.5f + cents.toFloat()/100f)
+            drawLine(color, Offset(x, 0f), Offset(x, size.height), 3.dp.toPx(), StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun VocalResults(samples: List<PitchSample>) {
+    val report = remember(samples) { PitchNative.analyze(samples.times(), samples.pitches()) }
+    if (report == null) {
+        Text(stringResource(R.string.retry_note))
+        return
+    }
+    val (low, high, start, duration, pitch) = report
+    val span = high.roundToInt() - low.roundToInt()
+    Text(stringResource(R.string.valid_range) + "  ${PitchMath.noteName(low)} — ${PitchMath.noteName(high)} · $span " + stringResource(R.string.semitones), fontWeight = FontWeight.Bold)
+    Text(String.format(stringResource(R.string.longest) + " %s · " + stringResource(R.string.start_time) + " %.2f s · " + stringResource(R.string.duration) + " %.2f s", PitchMath.noteName(pitch), start, duration))
+    Text(String.format(stringResource(R.string.mean) + " %+.1f ¢ · " + stringResource(R.string.deviation) + " %.1f ¢", PitchMath.cents(pitch), report[5]))
+    Text(stringResource(R.string.stability), style = MaterialTheme.typography.bodySmall)
+    if (report[6] > 0) {
+        Text(String.format(stringResource(R.string.vibrato) + " %.1f Hz · " + stringResource(R.string.amplitude) + " ±%.1f ¢", report[6], report[7]))
+        Text(String.format(stringResource(R.string.variation) + " %.1f%% · " + stringResource(R.string.regularity), report[8]), style = MaterialTheme.typography.bodySmall)
+    } else Text(stringResource(R.string.no_vibrato))
 }

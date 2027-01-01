@@ -1,0 +1,2 @@
+"CFBundleDisplayName" = "唱歌音調儀-音準檢測";
+"NSMicrophoneUsageDescription" = "使用麥克風偵測歌聲的音高，並在錄音時將聲音儲存在本機。";

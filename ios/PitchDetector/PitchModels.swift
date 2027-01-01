@@ -1,7 +1,7 @@
 import Foundation
 
 enum AppName {
-    static let display = "唱歌音调仪-音准检测"
+    static let display = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? AppName.english
     static let english = "Vocal Pitch Detector"
 }
 
@@ -47,9 +47,9 @@ enum KeyboardSize: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .small: "小"
-        case .medium: "中"
-        case .large: "大"
+        case .small: String(localized: "小")
+        case .medium: String(localized: "中")
+        case .large: String(localized: "大")
         }
     }
     var width: Double {

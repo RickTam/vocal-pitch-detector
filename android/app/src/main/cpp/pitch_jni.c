@@ -67,3 +67,52 @@ Java_app_vocalpitch_detector_PitchNative_process(JNIEnv *env, jobject thiz, jflo
         note
     );
 }
+
+#include "midi_export.h"
+
+static int read_curve(JNIEnv *env, jdoubleArray times, jdoubleArray pitches,
+                      jdouble **t, jdouble **m) {
+    jsize n = (*env)->GetArrayLength(env, times);
+    if (!n || n != (*env)->GetArrayLength(env, pitches)) return 0;
+    *t = (*env)->GetDoubleArrayElements(env, times, NULL);
+    if (!*t) return 0;
+    *m = (*env)->GetDoubleArrayElements(env, pitches, NULL);
+    if (*m) return n;
+    (*env)->ReleaseDoubleArrayElements(env, times, *t, JNI_ABORT);
+    return 0;
+}
+
+JNIEXPORT jdoubleArray JNICALL
+Java_app_vocalpitch_detector_PitchNative_analyze(JNIEnv *env, jobject self,
+                                                jdoubleArray times, jdoubleArray pitches) {
+    jdouble *t, *m;
+    int n = read_curve(env, times, pitches, &t, &m);
+    if (!n) return NULL;
+    VoiceReport r = voice_analyze(t, m, n);
+    (*env)->ReleaseDoubleArrayElements(env, times, t, JNI_ABORT);
+    (*env)->ReleaseDoubleArrayElements(env, pitches, m, JNI_ABORT);
+    if (!r.notes) return NULL;
+    jdouble result[] = {r.low, r.high, r.start, r.duration, r.pitch, r.deviation,
+                        r.rate, r.depth, r.period_cv};
+    jdoubleArray array = (*env)->NewDoubleArray(env, 9);
+    if (array) (*env)->SetDoubleArrayRegion(env, array, 0, 9, result);
+    return array;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_app_vocalpitch_detector_PitchNative_exportMidi(JNIEnv *env, jobject self,
+        jdoubleArray times, jdoubleArray pitches, jdouble bpm, jint beats) {
+    jdouble *t, *m;
+    int n = read_curve(env, times, pitches, &t, &m);
+    if (!n) return NULL;
+    unsigned char *bytes = NULL;
+    int size = 0;
+    int status = midi_export_melody(t, m, n, bpm, beats, &bytes, &size);
+    (*env)->ReleaseDoubleArrayElements(env, times, t, JNI_ABORT);
+    (*env)->ReleaseDoubleArrayElements(env, pitches, m, JNI_ABORT);
+    if (status != 0) return NULL;
+    jbyteArray result = (*env)->NewByteArray(env, size);
+    if (result) (*env)->SetByteArrayRegion(env, result, 0, size, (const jbyte *)bytes);
+    midi_export_free(bytes);
+    return result;
+}

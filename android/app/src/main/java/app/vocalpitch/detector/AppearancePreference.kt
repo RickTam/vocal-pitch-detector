@@ -1,9 +1,9 @@
 package app.vocalpitch.detector
 
-enum class AppearancePreference(val storageValue: String, val title: String) {
-    System("system", "跟随系统"),
-    Light("light", "浅色"),
-    Dark("dark", "深色"),
+enum class AppearancePreference(val storageValue: String, val title: Int) {
+    System("system", R.string.system_theme),
+    Light("light", R.string.light_theme),
+    Dark("dark", R.string.dark_theme),
     ;
 
     companion object {

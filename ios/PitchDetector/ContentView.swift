@@ -17,6 +17,8 @@ private struct ShareSheet: UIViewControllerRepresentable {
 }
 
 struct ContentView: View {
+    @StateObject private var access = LifetimeAccess()
+    @Environment(\.scenePhase) private var appPhase
     @StateObject private var engine = PitchEngine()
     @AppStorage("appearancePreference") private var appearanceRaw = AppearancePreference.system.rawValue
     @Environment(\.colorScheme) private var colorScheme
@@ -32,6 +34,7 @@ struct ContentView: View {
     @State private var renameText = ""
     @State private var showTools = false
     @State private var importAudio = false
+    @State private var report: VoiceReport?
     @State private var exportURL: URL?
 
     private var appearance: AppearancePreference {
@@ -110,14 +113,18 @@ struct ContentView: View {
                         } label: {
                             Image(systemName: "tray.full")
                         }
-                        .accessibilityLabel("存档")
+                        .accessibilityLabel(String(localized: "存档"))
                     }
                     .duoBarPriority(.low, enabled: usesVerticalBars)
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 1) {
-                            Text(principalTitle)
-                                .font(.system(size: engine.currentHz > 0 ? 26 : 20, weight: .semibold, design: .rounded))
-                                .monospacedDigit()
+                            HStack(spacing: 8) {
+                                Text(principalTitle)
+                                    .lineLimit(1).minimumScaleFactor(0.65)
+                                    .font(.system(size: 20, weight: .semibold, design: .rounded))
+                                    .monospacedDigit()
+                                if engine.currentHz > 0 { TuningMeter(cents: engine.currentCents) }
+                            }
                             Text(principalDetail)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
@@ -131,7 +138,7 @@ struct ContentView: View {
                         } label: {
                             Image(systemName: "slider.horizontal.3")
                         }
-                        .accessibilityLabel("设置")
+                        .accessibilityLabel(String(localized: "设置"))
                     }
                     .duoBarPriority(.low, enabled: usesVerticalBars)
                     if !wideControls {
@@ -149,11 +156,13 @@ struct ContentView: View {
         .onChange(of: appearanceRaw) { _, _ in
             applyWindowStyle()
         }
+        .task(id: appPhase) { if appPhase == .active { await access.refresh() } }
+        .modifier(PurchasePresenter(access: access, source: .save))
         .sheet(isPresented: $showArchive) {
-            archiveSheet
+            archiveSheet.modifier(PurchasePresenter(access: access, source: .history))
         }
-        .sheet(isPresented: $showTools) {
-            toolsSheet
+        .sheet(isPresented: $showTools, onDismiss: { report = nil }) {
+            toolsSheet.modifier(PurchasePresenter(access: access, source: .export))
         }
         .fileImporter(isPresented: $importAudio, allowedContentTypes: [.audio]) { result in
             if case .success(let url) = result {
@@ -172,20 +181,20 @@ struct ContentView: View {
 
     private var principalTitle: String {
         if engine.currentHz > 0 { return engine.currentNote }
-        if engine.isRecording { return "录音中" }
-        if engine.isPaused { return "已暂停" }
-        if engine.isPlaying { return "回放中" }
-        if !engine.samples.isEmpty { return "可回看" }
+        if engine.isRecording { return String(localized: "录音中") }
+        if engine.isPaused { return String(localized: "已暂停") }
+        if engine.isPlaying { return String(localized: "回放中") }
+        if !engine.samples.isEmpty { return String(localized: "可回看") }
         return AppName.display
     }
 
     private var principalDetail: String {
         if engine.currentHz > 0 {
-            return String(format: "%.0f Hz   %+.0f 音分", engine.currentHz, engine.currentCents)
+            return String(format: "%.0f Hz   %+.0f ¢", engine.currentHz, engine.currentCents)
         }
-        if engine.metronomeRunning { return "节拍器 \(Int(engine.metronomeBPM)) BPM" }
+        if engine.metronomeRunning { return String(localized: "节拍器") + " \(Int(engine.metronomeBPM)) BPM" }
         if !engine.samples.isEmpty { return engine.rangeText }
-        return "等待声音"
+        return engine.statusText
     }
 
     @ToolbarContentBuilder
@@ -197,7 +206,7 @@ struct ContentView: View {
                 Image(systemName: "plus")
             }
             .disabled(engine.isSessionActive)
-            .accessibilityLabel("新建")
+            .accessibilityLabel(String(localized: "新建"))
         }
         .duoBarPriority(.high, enabled: usesVerticalBars)
         ToolbarItem(placement: .bottomBar) {
@@ -207,7 +216,7 @@ struct ContentView: View {
                 Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
             }
             .disabled(engine.isSessionActive)
-            .accessibilityLabel(engine.isPlaying ? "暂停回放" : "播放")
+            .accessibilityLabel(engine.isPlaying ? String(localized: "暂停回放") : String(localized: "播放"))
         }
         .duoBarPriority(.high, enabled: usesVerticalBars)
         if !usesVerticalBars, #available(iOS 26.0, *) {
@@ -242,17 +251,17 @@ struct ContentView: View {
                 Image(systemName: "stop.fill")
             }
             .disabled(!engine.isSessionActive)
-            .accessibilityLabel("结束")
+            .accessibilityLabel(String(localized: "结束"))
         }
         .duoBarPriority(.high, enabled: usesVerticalBars)
         ToolbarItem(placement: .bottomBar) {
             Button {
-                engine.saveCurrentTake()
+                saveRecording()
             } label: {
-                Image(systemName: "square.and.arrow.down")
+                saveIcon
             }
             .disabled(engine.isSessionActive || engine.samples.isEmpty)
-            .accessibilityLabel("保存")
+            .accessibilityLabel(String(localized: "保存"))
         }
         .duoBarPriority(.high, enabled: usesVerticalBars)
     }
@@ -266,7 +275,7 @@ struct ContentView: View {
                     .frame(width: 36, height: 36)
             }
             .disabled(engine.isSessionActive)
-            .accessibilityLabel("新建")
+            .accessibilityLabel(String(localized: "新建"))
             Button {
                 engine.togglePlayback()
             } label: {
@@ -274,7 +283,7 @@ struct ContentView: View {
                     .frame(width: 36, height: 36)
             }
             .disabled(engine.isSessionActive)
-            .accessibilityLabel(engine.isPlaying ? "暂停回放" : "播放")
+            .accessibilityLabel(engine.isPlaying ? String(localized: "暂停回放") : String(localized: "播放"))
             recordButton
             Button {
                 engine.endSession()
@@ -283,15 +292,14 @@ struct ContentView: View {
                     .frame(width: 36, height: 36)
             }
             .disabled(!engine.isSessionActive)
-            .accessibilityLabel("结束")
+            .accessibilityLabel(String(localized: "结束"))
             Button {
-                engine.saveCurrentTake()
+                saveRecording()
             } label: {
-                Image(systemName: "square.and.arrow.down")
-                    .frame(width: 36, height: 36)
+                saveIcon.frame(width: 36, height: 36)
             }
             .disabled(engine.isSessionActive || engine.samples.isEmpty)
-            .accessibilityLabel("保存")
+            .accessibilityLabel(String(localized: "保存"))
         }
         .font(.system(size: 17, weight: .semibold))
         .padding(.horizontal, 16)
@@ -306,6 +314,7 @@ struct ContentView: View {
                 .foregroundStyle(.white)
                 .frame(width: 46, height: 46)
                 .background(recordColor, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(recordTitle)
@@ -316,22 +325,38 @@ struct ContentView: View {
     }
 
     private var recordTitle: String {
-        if engine.isRecording { return "暂停" }
-        if engine.isPaused { return "继续" }
-        return "录制"
+        if engine.isRecording { return String(localized: "暂停") }
+        if engine.isPaused { return String(localized: "继续") }
+        return String(localized: "录制")
     }
 
     private var recordColor: Color {
         engine.isRecording ? MonitorPalette.pause(resolvedScheme) : MonitorPalette.record(resolvedScheme)
     }
 
+    private var saveIcon: some View {
+        FloppySaveIcon()
+            .fill(style: FillStyle(eoFill: true))
+            .frame(width: 22, height: 22)
+    }
+
+    private func saveRecording() {
+        let count = engine.savedTakes.count
+        let atLimit = engine.freeTakes.count == 3
+        engine.saveCurrentTake()
+        if atLimit && engine.savedTakes.count > count {
+            access.request(.save, allowed: { !engine.isSessionActive && !showArchive && !showTools })
+        }
+    }
+
     private var archiveSheet: some View {
         NavigationStack {
             Group {
                 if engine.savedTakes.isEmpty {
-                    ContentUnavailableView("还没有保存的录音", systemImage: "tray")
+                    ContentUnavailableView(String(localized: "还没有保存的录音"), systemImage: "tray")
                 } else {
-                    List(engine.savedTakes, selection: selectingTakes ? $selectedTakes : nil) { take in
+                    let visible = access.unlocked ? engine.savedTakes : engine.freeTakes
+                    List(visible, selection: selectingTakes ? $selectedTakes : nil) { take in
                         Button {
                             guard !selectingTakes else { return }
                             engine.open(take)
@@ -346,26 +371,35 @@ struct ContentView: View {
                         }
                         .tag(take.id)
                         .contextMenu {
-                            Button("重命名") {
+                            Button(String(localized: "重命名")) {
                                 renameText = take.title
                                 renameTarget = take
                             }
-                            Button("删除", role: .destructive) {
+                            Button(String(localized: "删除"), role: .destructive) {
                                 engine.deleteTakes([take.id])
                             }
                         }
                     }
                     .environment(\.editMode, .constant(selectingTakes ? .active : .inactive))
+                    .safeAreaInset(edge: .bottom) {
+                        if visible.count < engine.savedTakes.count && !selectingTakes {
+                            Button(String(localized: "查看更早的录音 · 一次买断")) {
+                                access.request(.history, allowed: { showArchive && !engine.isSessionActive })
+                            }
+                            .disabled(engine.isSessionActive || access.busy)
+                            .padding()
+                        }
+                    }
                 }
             }
-            .navigationTitle("录音记录")
-            .alert("重命名", isPresented: Binding(
+            .navigationTitle(String(localized: "录音记录"))
+            .alert(String(localized: "重命名"), isPresented: Binding(
                 get: { renameTarget != nil },
                 set: { if !$0 { renameTarget = nil } }
             )) {
-                TextField("名称", text: $renameText)
-                Button("取消", role: .cancel) { renameTarget = nil }
-                Button("完成") {
+                TextField(String(localized: "名称"), text: $renameText)
+                Button(String(localized: "取消"), role: .cancel) { renameTarget = nil }
+                Button(String(localized: "完成")) {
                     if let renameTarget {
                         engine.renameTake(renameTarget.id, title: renameText)
                     }
@@ -381,10 +415,10 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: "xmark")
                     }
-                    .accessibilityLabel("关闭")
+                    .accessibilityLabel(String(localized: "关闭"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(selectingTakes ? "完成" : "选择") {
+                    Button(selectingTakes ? String(localized: "完成") : String(localized: "选择")) {
                         selectingTakes.toggle()
                         if !selectingTakes { selectedTakes.removeAll() }
                     }
@@ -396,7 +430,7 @@ struct ContentView: View {
                             engine.deleteTakes(selectedTakes)
                             selectedTakes.removeAll()
                         } label: {
-                            Text("删除")
+                            Text(String(localized: "删除"))
                                 .fontWeight(.semibold)
                                 .foregroundStyle(selectedTakes.isEmpty ? Color.red.opacity(0.35) : Color.red)
                                 .padding(.horizontal, 20)
@@ -414,8 +448,34 @@ struct ContentView: View {
     private var toolsSheet: some View {
         NavigationStack {
             Form {
-                Section("外观") {
-                    Picker("主题", selection: Binding(
+                Section(String(localized: "音准与练习")) {
+                    Stepper(String(localized: "A4 标准音") + " A4 · \(engine.reference) Hz", value: Binding(
+                        get: { engine.reference },
+                        set: { engine.tune($0); report = nil }
+                    ), in: 420...460).disabled(engine.isSessionActive)
+                    if engine.reference != 440 {
+                        Button(String(localized: "恢复 440 Hz")) { engine.tune(440); report = nil }.disabled(engine.isSessionActive)
+                    }
+                    Text(String(localized: "从舒适音开始，逐级唱低再唱高，每音保持约 1 秒。分析颤音时请持续唱同一个音至少 2 秒。"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if !engine.samples.isEmpty {
+                        Button(String(localized: "分析音域、长音与颤音")) { report = engine.analyze() }
+                            .disabled(engine.isSessionActive)
+                    }
+                }
+                if let report, !engine.isSessionActive { VocalResults(report: report) }
+                Section(String(localized: "一次买断")) {
+                    if access.unlocked {
+                        Label(String(localized: "已买断 · 不限录音条数，可导出"), systemImage: "checkmark.circle")
+                    } else {
+                        Text(String(localized: "免费版可回放最近 3 条录音。一次买断后可查看本机全部历史并导出。"))
+                    }
+                    Button(String(localized: "恢复购买")) { access.restore() }
+                        .disabled(!access.configured || access.busy || engine.isSessionActive)
+                    if access.busy { ProgressView() }
+                }
+                Section(String(localized: "外观")) {
+                    Picker(String(localized: "主题"), selection: Binding(
                         get: { appearance },
                         set: { option in
                             appearanceRaw = option.rawValue
@@ -430,16 +490,16 @@ struct ContentView: View {
                         }
                     }
                 }
-                Section("曲线") {
-                    Toggle("曲线滤波", isOn: Binding(
+                Section(String(localized: "曲线")) {
+                    Toggle(String(localized: "曲线滤波"), isOn: Binding(
                         get: { engine.curveFilterEnabled },
                         set: { engine.setCurveFilter($0) }
                     ))
-                    Toggle("锁定纵向滚动", isOn: Binding(
+                    Toggle(String(localized: "锁定纵向滚动"), isOn: Binding(
                         get: { engine.lockVertical },
                         set: { engine.setLockVertical($0) }
                     ))
-                    Picker("键盘尺寸", selection: Binding(
+                    Picker(String(localized: "键盘尺寸"), selection: Binding(
                         get: { engine.keyboardSize },
                         set: { engine.setKeyboardSize($0) }
                     )) {
@@ -448,16 +508,16 @@ struct ContentView: View {
                         }
                     }
                 }
-                Section("节拍") {
-                    Toggle("横轴节拍刻度", isOn: Binding(
+                Section(String(localized: "节拍")) {
+                    Toggle(String(localized: "横轴节拍刻度"), isOn: Binding(
                         get: { engine.beatGridEnabled },
                         set: { engine.setBeatGrid($0) }
                     ))
-                    Stepper("速度 \(Int(engine.metronomeBPM)) BPM", value: Binding(
+                    Stepper(String(localized: "速度") + " \(Int(engine.metronomeBPM)) BPM", value: Binding(
                         get: { engine.metronomeBPM },
                         set: { engine.setMetronomeBPM($0) }
                     ), in: 40...208, step: 1)
-                    Picker("每小节", selection: Binding(
+                    Picker(String(localized: "每小节"), selection: Binding(
                         get: { engine.beatsPerBar },
                         set: { engine.setBeatsPerBar($0) }
                     )) {
@@ -465,25 +525,29 @@ struct ContentView: View {
                         Text("3").tag(3)
                         Text("4").tag(4)
                     }
-                    Button(engine.metronomeRunning ? "停止节拍器" : "开始节拍器") {
+                    Button(engine.metronomeRunning ? String(localized: "停止节拍器") : String(localized: "开始节拍器")) {
                         engine.toggleMetronome()
                     }
                 }
-                Section("音频") {
-                    Button("导入音频并识别音高") {
+                Section(String(localized: "音频")) {
+                    Button(String(localized: "导入音频并识别音高")) {
                         showTools = false
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                             importAudio = true
                         }
                     }
-                    Button("导出当前音频") {
-                        presentExport(engine.audioFileURL)
+                    Button(String(localized: "导出当前音频")) {
+                        access.request(.export, allowed: { showTools && !engine.isSessionActive }) {
+                            presentExport(engine.audioFileURL)
+                        }
                     }
-                    .disabled(engine.audioFileURL == nil)
-                    Button("导出 MIDI") {
-                        presentExport(engine.exportMidi())
+                    .disabled(engine.audioFileURL == nil || engine.isSessionActive || access.busy)
+                    Button(String(localized: "导出 MIDI")) {
+                        access.request(.export, allowed: { showTools && !engine.isSessionActive }) {
+                            presentExport(engine.exportMidi())
+                        }
                     }
-                    .disabled(!engine.canExportMidi)
+                    .disabled(!engine.canExportMidi || engine.isSessionActive || access.busy)
                 }
                 Section {
                     VocalFitGuide(scheme: resolvedScheme) {
@@ -495,7 +559,7 @@ struct ContentView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             }
-            .navigationTitle("设置")
+            .navigationTitle(String(localized: "设置"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button {
@@ -503,7 +567,7 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: "xmark")
                     }
-                    .accessibilityLabel("关闭")
+                    .accessibilityLabel(String(localized: "关闭"))
                 }
             }
         }
@@ -626,15 +690,15 @@ private struct VocalFitGuide: View {
                     .font(.system(size: 32, weight: .black))
                     .foregroundStyle(title)
                     .padding(.top, 16)
-                Text("让学唱歌更简单")
+                Text(String(localized: "让学唱歌更简单"))
                     .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(slogan)
                     .padding(.top, 6)
-                Text("按你的音域安排，打开就能唱。")
+                Text(String(localized: "按你的音域安排，打开就能唱。"))
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(note)
                     .padding(.top, 10)
-                Text("打开 VocalFit")
+                Text(String(localized: "打开 VocalFit"))
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(buttonInk)
                     .frame(maxWidth: .infinity)
@@ -648,7 +712,7 @@ private struct VocalFitGuide: View {
             .background(card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("打开 VocalFit，让学唱歌更简单")
+        .accessibilityLabel(String(localized: "打开 VocalFit，让学唱歌更简单"))
     }
 }
 
@@ -672,6 +736,83 @@ private enum DuoBarPriority {
         switch self {
         case .low: .low
         case .high: .high
+        }
+    }
+}
+
+private struct FloppySaveIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        let side = min(rect.width, rect.height)
+        let originX = rect.midX - side / 2
+        let originY = rect.midY - side / 2
+        func x(_ value: CGFloat) -> CGFloat { originX + value / 24 * side }
+        func y(_ value: CGFloat) -> CGFloat { originY + value / 24 * side }
+        func box(_ left: CGFloat, _ top: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+            CGRect(x: x(left), y: y(top), width: width / 24 * side, height: height / 24 * side)
+        }
+        var path = Path()
+        path.move(to: CGPoint(x: x(6), y: y(2)))
+        path.addLine(to: CGPoint(x: x(15), y: y(2)))
+        path.addLine(to: CGPoint(x: x(22), y: y(9)))
+        path.addLine(to: CGPoint(x: x(22), y: y(18)))
+        path.addQuadCurve(to: CGPoint(x: x(18), y: y(22)), control: CGPoint(x: x(22), y: y(22)))
+        path.addLine(to: CGPoint(x: x(6), y: y(22)))
+        path.addQuadCurve(to: CGPoint(x: x(2), y: y(18)), control: CGPoint(x: x(2), y: y(22)))
+        path.addLine(to: CGPoint(x: x(2), y: y(6)))
+        path.addQuadCurve(to: CGPoint(x: x(6), y: y(2)), control: CGPoint(x: x(2), y: y(2)))
+        path.closeSubpath()
+        let corner = CGSize(width: side * 0.06, height: side * 0.06)
+        path.addRoundedRect(in: box(7, 4, 6.5, 4.2), cornerSize: corner)
+        path.addRoundedRect(in: box(5.5, 12.5, 13, 6.5), cornerSize: corner)
+        return path
+    }
+}
+
+private struct TuningMeter: View {
+    let cents: Double
+    var body: some View {
+        let color: Color = abs(cents) <= 10 ? .green : .orange
+        HStack(spacing: 4) {
+            ZStack {
+                Capsule().fill(.secondary.opacity(0.25)).frame(width: 76, height: 4)
+                Capsule().fill(.green.opacity(0.45)).frame(width: 15, height: 6)
+                Capsule().fill(color).frame(width: 3, height: 14).offset(x: cents * 0.76)
+            }
+            Text(abs(cents) <= 10 ? String(localized: "准") : (cents < 0 ? String(localized: "偏低") : String(localized: "偏高")))
+                .font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(color)
+        }
+    }
+}
+
+private struct VocalResults: View {
+    let report: VoiceReport
+    var body: some View {
+        Section(String(localized: "有效音域")) {
+            if report.notes == 0 {
+                Text(String(localized: "没有找到持续 0.25 秒以上的音，请再唱一次。"))
+            } else {
+                LabeledContent(String(localized: "最低音 — 最高音"), value: PitchMath.noteName(midi: report.low) + " — " + PitchMath.noteName(midi: report.high))
+                LabeledContent(String(localized: "跨度"), value: "\(Int(report.high.rounded() - report.low.rounded()))" + " " + String(localized: "半音"))
+            }
+        }
+        if report.notes > 0 {
+            Section(String(localized: "最长持续音") + " · " + PitchMath.noteName(midi: report.pitch)) {
+                LabeledContent(String(localized: "开始时间"), value: String(format: "%.2f s", report.start))
+                LabeledContent(String(localized: "持续时间"), value: String(format: "%.2f s", report.duration))
+                LabeledContent(String(localized: "平均偏差"), value: String(format: "%+.1f ¢", PitchMath.cents(midi: report.pitch)))
+                LabeledContent(String(localized: "音高标准差"), value: String(format: "%.1f ¢", report.deviation))
+                Text(String(localized: "标准差越小，音高越稳。自然颤音也会增加这个数值。")).font(.footnote).foregroundStyle(.secondary)
+            }
+            Section(String(localized: "该长音的颤音")) {
+                if report.rate > 0 {
+                    LabeledContent(String(localized: "频率"), value: String(format: "%.1f Hz", report.rate))
+                    LabeledContent(String(localized: "平均振幅"), value: String(format: "±%.1f ¢", report.depth))
+                    LabeledContent(String(localized: "周期变异系数"), value: String(format: "%.1f%%", report.period_cv))
+                    Text(String(localized: "周期变异系数越低，颤音越均匀。")).font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Text(String(localized: "未检测到连续、规律的颤音。"))
+                }
+            }
         }
     }
 }
