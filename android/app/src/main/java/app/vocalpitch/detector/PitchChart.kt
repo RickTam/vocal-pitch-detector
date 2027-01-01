@@ -98,18 +98,24 @@ fun PitchChart(
                     val down = awaitFirstDown()
                     if (down.position.x <= keyboardHitWidthPx()) {
                         var lastMidi: Int? = null
-                        fun strike(y: Float) {
-                            val plotHeight = max(1f, size.height - latestTopInset - latestBottomInset)
-                            val midiTop = latestMidiCenter + latestSemitones / 2
-                            val midi = midiTop - ((y - latestTopInset) / plotHeight) * latestSemitones
-                            val key = midi.roundToInt().coerceIn(24, 96)
+                        fun strike(x: Float, y: Float) {
+                            val key = keyAt(
+                                x = x,
+                                y = y,
+                                height = size.height.toFloat(),
+                                keyboardWidth = scaledKeyboardWidthPx(),
+                                midiCenter = latestMidiCenter,
+                                semitonesVisible = latestSemitones,
+                                topInset = latestTopInset,
+                                bottomInset = latestBottomInset,
+                            )
                             if (lastMidi == key) return
                             lastMidi = key
                             pressedMidi = key
                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             latestKeyDown(key)
                         }
-                        strike(down.position.y)
+                        strike(down.position.x, down.position.y)
                         down.consume()
                         while (true) {
                             val event = awaitPointerEvent()
@@ -118,7 +124,7 @@ fun PitchChart(
                                 change.consume()
                                 break
                             }
-                            strike(change.position.y)
+                            strike(change.position.x, change.position.y)
                             change.consume()
                         }
                         pressedMidi = null
@@ -492,6 +498,43 @@ private fun neighboringWhite(midi: Int, direction: Int): Int {
     var next = midi + direction
     while (PitchMath.isBlackKey(next)) next += direction
     return next
+}
+
+private fun keyAt(
+    x: Float,
+    y: Float,
+    height: Float,
+    keyboardWidth: Float,
+    midiCenter: Double,
+    semitonesVisible: Double,
+    topInset: Float,
+    bottomInset: Float,
+): Int {
+    val plotHeight = max(1f, height - topInset - bottomInset)
+    val midiTop = midiCenter + semitonesVisible / 2
+    val rowHeight = plotHeight / semitonesVisible.toFloat()
+    fun pitchY(midi: Double) = topInset + ((midiTop - midi) / semitonesVisible * plotHeight).toFloat()
+    val midi = midiTop - ((y - topInset) / plotHeight) * semitonesVisible
+    val nearest = midi.roundToInt().coerceIn(24, 96)
+    // Black keys only cover the left 74% of the keyboard. The exposed white-key
+    // strip on the right must not inherit the black key that shares this Y.
+    if (x <= keyboardWidth * 0.74f) {
+        for (candidate in (nearest - 1)..(nearest + 1)) {
+            if (candidate !in 24..96 || !PitchMath.isBlackKey(candidate)) continue
+            val yy = pitchY(candidate.toDouble())
+            val keyHeight = max(2f, rowHeight * 1.06f)
+            if (y >= yy - keyHeight / 2f && y <= yy + keyHeight / 2f) return candidate
+        }
+    }
+    for (candidate in (nearest - 2)..(nearest + 2)) {
+        if (candidate !in 24..96 || PitchMath.isBlackKey(candidate)) continue
+        val topMidi = (candidate + neighboringWhite(candidate, 1)) / 2.0
+        val bottomMidi = (candidate + neighboringWhite(candidate, -1)) / 2.0
+        val top = pitchY(topMidi)
+        val bottom = pitchY(bottomMidi)
+        if (y >= top && y <= bottom) return candidate
+    }
+    return nearest
 }
 
 private fun keyPath(left: Float, top: Float, right: Float, bottom: Float, radius: Float): Path {

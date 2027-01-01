@@ -490,23 +490,17 @@ final class PitchEngine: ObservableObject {
     func playKey(_ midi: Int) {
         guard pressedKey != midi else { return }
         pressedKey = midi
-        prepareKeyAudio()
-        keyTone.play(midi: midi, reference: reference)
+        // Session setup and sampler playback can stall the main thread, so keep them off the highlight path.
+        keyTone.play(
+            midi: midi,
+            reference: reference,
+            playAndRecord: isRecording || isPaused || metronomeRunning
+        )
     }
 
     func releaseKey() {
         pressedKey = nil
         keyTone.stop()
-    }
-
-    private func prepareKeyAudio() {
-        let session = AVAudioSession.sharedInstance()
-        if isRecording || isPaused || metronomeRunning {
-            try? session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .mixWithOthers])
-        } else {
-            try? session.setCategory(.playback, options: [.mixWithOthers])
-        }
-        try? session.setActive(true)
     }
 
     func importAudio(from url: URL) {

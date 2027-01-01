@@ -82,6 +82,7 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
     private var audioFile: File? = null
     private val metronome = Metronome(viewModelScope)
     private val keyTone = KeyTonePlayer()
+    private val keyToneThread = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var pressedKey: Int? = null
     private var activeSampleRate = SAMPLE_RATE
 
@@ -523,12 +524,14 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
     fun playKey(midi: Int) {
         if (pressedKey == midi) return
         pressedKey = midi
-        keyTone.play(midi, state.value.reference)
+        val reference = state.value.reference
+        // Tone synthesis used to run on the UI thread and held back the key highlight.
+        keyToneThread.execute { keyTone.play(midi, reference) }
     }
 
     fun releaseKey() {
         pressedKey = null
-        keyTone.stop()
+        keyToneThread.execute { keyTone.stop() }
     }
 
     fun importAudio(uri: android.net.Uri) {
@@ -581,7 +584,8 @@ class PitchViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         metronome.stop()
-        keyTone.stop()
+        keyToneThread.execute { keyTone.stop() }
+        keyToneThread.shutdown()
         stopPlayback()
         stopCapture()
         PitchNative.destroy()

@@ -87,10 +87,23 @@ struct PitchChartView: View {
     private func chartGestures(in size: CGSize) -> some View {
         let keyboardHit = max(keyboardBreadth(size.width), 36)
         return HStack(spacing: 0) {
-            Color.clear
-                .frame(width: keyboardHit)
-                .contentShape(Rectangle())
-                .gesture(keyboardDrag(in: size))
+            KeyboardTouchOverlay(
+                chartSize: size,
+                topInset: CGFloat(topInset),
+                bottomInset: CGFloat(bottomInset),
+                leadingInset: keyboardOriginX,
+                keyboardWidth: keyboardBreadth(size.width),
+                shownCenter: shownCenter,
+                semitonesVisible: semitonesVisible,
+                scheme: scheme,
+                onKeyDown: { midi in
+                    pressKey(midi)
+                },
+                onKeyUp: {
+                    releasePressedKey()
+                }
+            )
+            .frame(width: keyboardHit)
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -507,16 +520,6 @@ struct PitchChartView: View {
         return nil
     }
 
-    private func keyboardDrag(in size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .named("pitchChart"))
-            .onChanged { value in
-                pressKey(at: value.location.y, in: size)
-            }
-            .onEnded { _ in
-                releasePressedKey()
-            }
-    }
-
     private func plotDrag(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .named("pitchChart"))
             .onChanged { value in
@@ -540,11 +543,7 @@ struct PitchChartView: View {
             }
     }
 
-    private func pressKey(at y: CGFloat, in size: CGSize) {
-        let plotHeight = max(1, size.height - topInset - bottomInset)
-        let midiTop = shownCenter + semitonesVisible / 2
-        let midi = midiTop - Double((y - topInset) / plotHeight) * semitonesVisible
-        let key = min(96, max(24, Int(midi.rounded())))
+    private func pressKey(_ key: Int) {
         guard pressedMidi != key else { return }
         pressedMidi = key
         keyHaptic.impactOccurred(intensity: 0.9)
@@ -572,5 +571,206 @@ struct PitchChartView: View {
             .onEnded { _ in
                 lastScale = 1
             }
+    }
+}
+
+private struct KeyboardTouchOverlay: UIViewRepresentable {
+    var chartSize: CGSize
+    var topInset: CGFloat
+    var bottomInset: CGFloat
+    var leadingInset: CGFloat
+    var keyboardWidth: CGFloat
+    var shownCenter: Double
+    var semitonesVisible: Double
+    var scheme: ColorScheme
+    var onKeyDown: (Int) -> Void
+    var onKeyUp: () -> Void
+
+    func makeUIView(context: Context) -> KeyboardTouchView {
+        let view = KeyboardTouchView()
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.isMultipleTouchEnabled = false
+        view.isExclusiveTouch = true
+        return view
+    }
+
+    func updateUIView(_ view: KeyboardTouchView, context: Context) {
+        view.chartSize = chartSize
+        view.topInset = topInset
+        view.bottomInset = bottomInset
+        view.leadingInset = leadingInset
+        view.keyboardWidth = keyboardWidth
+        view.shownCenter = shownCenter
+        view.semitonesVisible = semitonesVisible
+        view.scheme = scheme
+        view.onKeyDown = onKeyDown
+        view.onKeyUp = onKeyUp
+        view.refreshHighlight()
+    }
+}
+
+private final class KeyboardTouchView: UIView {
+    var chartSize: CGSize = .zero
+    var topInset: CGFloat = 0
+    var bottomInset: CGFloat = 0
+    var leadingInset: CGFloat = 0
+    var keyboardWidth: CGFloat = 36
+    var shownCenter = 64.0
+    var semitonesVisible = 24.0
+    var scheme: ColorScheme = .light
+    var onKeyDown: (Int) -> Void = { _ in }
+    var onKeyUp: () -> Void = {}
+
+    private let highlight = CAShapeLayer()
+    private var activeTouch: UITouch?
+    private var pressedMidi: Int?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        highlight.actions = [
+            "position": NSNull(),
+            "bounds": NSNull(),
+            "path": NSNull(),
+            "fillColor": NSNull(),
+            "hidden": NSNull()
+        ]
+        highlight.fillRule = .evenOdd
+        highlight.isHidden = true
+        layer.addSublayer(highlight)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard activeTouch == nil, let touch = touches.first else { return }
+        activeTouch = touch
+        strike(touch)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let activeTouch, touches.contains(activeTouch) else { return }
+        strike(activeTouch)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let activeTouch, touches.contains(activeTouch) else { return }
+        release()
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let activeTouch, touches.contains(activeTouch) else { return }
+        release()
+    }
+
+    func refreshHighlight() {
+        guard let pressedMidi else { return }
+        showHighlight(pressedMidi)
+    }
+
+    private func strike(_ touch: UITouch) {
+        let local = touch.location(in: self)
+        let point = CGPoint(x: local.x + leadingInset, y: local.y + topInset)
+        let key = key(at: point)
+        guard pressedMidi != key else { return }
+        pressedMidi = key
+        showHighlight(key)
+        CATransaction.flush()
+        onKeyDown(key)
+    }
+
+    private func release() {
+        activeTouch = nil
+        pressedMidi = nil
+        highlight.isHidden = true
+        CATransaction.flush()
+        onKeyUp()
+    }
+
+    private func showHighlight(_ midi: Int) {
+        highlight.frame = bounds
+        highlight.path = highlightPath(midi).cgPath
+        let curve = UIColor(MonitorPalette.curve(scheme))
+        highlight.fillColor = curve.withAlphaComponent(PitchMath.isBlackKey(midi: midi) ? 0.7 : 0.62).cgColor
+        highlight.isHidden = false
+    }
+
+    private func highlightPath(_ midi: Int) -> UIBezierPath {
+        let rect = keyRect(midi)
+        let path = UIBezierPath(rect: rect)
+        guard !PitchMath.isBlackKey(midi: midi) else { return path }
+        // White-key highlight sits above the canvas, so cut out neighboring black keys.
+        for black in [midi - 1, midi + 1] where (24...96).contains(black) && PitchMath.isBlackKey(midi: black) {
+            let hole = keyRect(black).intersection(rect)
+            if !hole.isNull, hole.width > 0, hole.height > 0 {
+                path.append(UIBezierPath(rect: hole))
+            }
+        }
+        return path
+    }
+
+    private var plotHeight: CGFloat {
+        max(1, chartSize.height - topInset - bottomInset)
+    }
+
+    private func key(at point: CGPoint) -> Int {
+        let height = plotHeight
+        let midiTop = shownCenter + semitonesVisible / 2
+        let rowHeight = height / CGFloat(semitonesVisible)
+        func pitchY(_ midi: Double) -> CGFloat {
+            topInset + CGFloat((midiTop - midi) / semitonesVisible) * height
+        }
+        let midi = midiTop - Double((point.y - topInset) / height) * semitonesVisible
+        let nearest = min(96, max(24, Int(midi.rounded())))
+        let localX = point.x - leadingInset
+        if localX <= keyboardWidth * 0.74 {
+            for candidate in (nearest - 1)...(nearest + 1) where (24...96).contains(candidate) && PitchMath.isBlackKey(midi: candidate) {
+                let yy = pitchY(Double(candidate))
+                let height = max(2, rowHeight * 1.06)
+                if point.y >= yy - height / 2 && point.y <= yy + height / 2 {
+                    return candidate
+                }
+            }
+        }
+        for candidate in (nearest - 2)...(nearest + 2) where (24...96).contains(candidate) && !PitchMath.isBlackKey(midi: candidate) {
+            let lower = neighboringWhite(candidate, direction: -1)
+            let upper = neighboringWhite(candidate, direction: 1)
+            let top = pitchY((Double(candidate) + Double(upper)) / 2)
+            let bottom = pitchY((Double(candidate) + Double(lower)) / 2)
+            if point.y >= top && point.y <= bottom {
+                return candidate
+            }
+        }
+        return nearest
+    }
+
+    private func keyRect(_ midi: Int) -> CGRect {
+        let height = plotHeight
+        let midiTop = shownCenter + semitonesVisible / 2
+        let rowHeight = height / CGFloat(semitonesVisible)
+        func pitchY(_ midi: Double) -> CGFloat {
+            topInset + CGFloat((midiTop - midi) / semitonesVisible) * height
+        }
+        if PitchMath.isBlackKey(midi: midi) {
+            let height = max(2, rowHeight * 1.06)
+            let yy = pitchY(Double(midi))
+            return CGRect(x: 0, y: yy - topInset - height / 2, width: keyboardWidth * 0.74, height: height)
+        }
+        let lower = neighboringWhite(midi, direction: -1)
+        let upper = neighboringWhite(midi, direction: 1)
+        let gap = min(0.55, rowHeight * 0.035)
+        let top = pitchY((Double(midi) + Double(upper)) / 2) + gap
+        let bottom = pitchY((Double(midi) + Double(lower)) / 2) - gap
+        return CGRect(x: 0, y: top - topInset, width: keyboardWidth - 0.5, height: max(0, bottom - top))
+    }
+
+    private func neighboringWhite(_ midi: Int, direction: Int) -> Int {
+        var next = midi + direction
+        while PitchMath.isBlackKey(midi: next) {
+            next += direction
+        }
+        return next
     }
 }

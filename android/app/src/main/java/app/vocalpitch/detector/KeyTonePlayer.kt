@@ -10,10 +10,11 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 class KeyTonePlayer {
+    private val lock = Any()
     private var track: AudioTrack? = null
 
-    fun play(midi: Int, reference: Int) {
-        stop()
+    fun play(midi: Int, reference: Int) = synchronized(lock) {
+        stopLocked()
         val clamped = midi.coerceIn(24, 96)
         val rate = 22_050
         val count = (rate * 0.42).toInt()
@@ -48,7 +49,11 @@ class KeyTonePlayer {
         track = audioTrack
     }
 
-    fun stop() {
+    fun stop() = synchronized(lock) {
+        stopLocked()
+    }
+
+    private fun stopLocked() {
         track?.run {
             try {
                 stop()
