@@ -47,6 +47,7 @@
     <string name="import_audio">导入音频并识别音高</string>
     <string name="learn">让学唱歌更简单</string>
     <string name="learn_detail">按你的音域安排，打开就能唱。</string>
+    <string name="open">打开</string>
     <string name="open_fit">打开 VocalFit</string>
     <string name="open_guide">打开 VocalFit，让学唱歌更简单</string>
     <string name="in_tune">准</string>

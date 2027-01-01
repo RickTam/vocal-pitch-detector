@@ -47,6 +47,7 @@
     <string name="import_audio">ఆడియోను దిగుమతి చేయండి మరియు సంగీత గమనికలను గుర్తించండి</string>
     <string name="learn">మరింత సులభంగా పాడటం నేర్చుకోండి</string>
     <string name="learn_detail">మీ స్వర పరిధికి అనుగుణంగా వ్యాయామాలతో ప్రాక్టీస్ చేయండి.</string>
+    <string name="open">తెరువు</string>
     <string name="open_fit">VocalFit తెరవండి</string>
     <string name="open_guide">పాడటం ప్రాక్టీస్ చేయడానికి VocalFit తెరవండి</string>
     <string name="in_tune">ట్యూన్ లో</string>

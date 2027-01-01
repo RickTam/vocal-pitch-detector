@@ -47,6 +47,7 @@
     <string name="import_audio">Importieren Sie Audio und erkennen Sie Musiknoten</string>
     <string name="learn">Lernen Sie leichter zu singen</string>
     <string name="learn_detail">Üben Sie mit Übungen, die auf Ihren Stimmumfang zugeschnitten sind.</string>
+    <string name="open">Öffnen</string>
     <string name="open_fit">Öffnen Sie VocalFit</string>
     <string name="open_guide">Öffnen Sie VocalFit, um das Singen zu üben</string>
     <string name="in_tune">Stimmt</string>

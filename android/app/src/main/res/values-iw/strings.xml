@@ -47,6 +47,7 @@
     <string name="import_audio">ייבא אודיו וזיהוי תווים מוזיקליים</string>
     <string name="learn">למד לשיר בקלות רבה יותר</string>
     <string name="learn_detail">תרגל עם תרגילים המותאמים לטווח הקול שלך.</string>
+    <string name="open">פתח</string>
     <string name="open_fit">פתח את VocalFit</string>
     <string name="open_guide">פתח את VocalFit כדי לתרגל שירה</string>
     <string name="in_tune">מדויק</string>

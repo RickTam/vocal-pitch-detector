@@ -47,6 +47,7 @@
     <string name="import_audio">오디오 가져오기 및 음표 감지</string>
     <string name="learn">더 쉽게 노래하는 법을 배워보세요</string>
     <string name="learn_detail">자신의 음역에 맞는 연습으로 연습해보세요.</string>
+    <string name="open">열기</string>
     <string name="open_fit">VocalFit 열기</string>
     <string name="open_guide">VocalFit을 열어 노래 연습하기</string>
     <string name="in_tune">정확</string>

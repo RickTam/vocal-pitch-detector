@@ -2,7 +2,6 @@ package app.vocalpitch.detector
 
 import androidx.compose.ui.res.stringResource
 import android.Manifest
-import kotlin.math.roundToInt
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -84,7 +83,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -157,7 +155,6 @@ class MainActivity : ComponentActivity() {
                     onImportAudio = viewModel::importAudio,
                     onKeyDown = viewModel::playKey,
                     onKeyUp = viewModel::releaseKey,
-                    onTune = viewModel::tune,
                     onExportMidi = { exportMidi(state) },
                     onExportAudio = {
                         viewModel.currentAudioFile()?.let { file ->
@@ -236,7 +233,6 @@ private fun PitchScreen(
     onImportAudio: (android.net.Uri) -> Unit,
     onKeyDown: (Int) -> Unit,
     onKeyUp: () -> Unit,
-    onTune: (Int) -> Unit,
     onExportMidi: () -> Unit,
     onExportAudio: () -> Unit,
     onOpenVocalFit: () -> Unit,
@@ -252,9 +248,17 @@ private fun PitchScreen(
     val sessionActive = state.recording || state.paused
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val access = remember { LifetimeAccess(scope) }
-    var showReport by remember { mutableStateOf(false) }
     val canPrompt by androidx.compose.runtime.rememberUpdatedState(!sessionActive)
-    LaunchedEffect(Unit) { access.refresh() }
+    val launchContext = LocalContext.current
+    LaunchedEffect(Unit) {
+        access.refresh()
+        // Temporary reproduction hook for the paywall crash. Remove after diagnosis.
+        val activity = launchContext as? android.app.Activity
+        if (activity?.intent?.getBooleanExtra("ShowPaywall", false) == true) {
+            kotlinx.coroutines.delay(1500)
+            access.request({ true })
+        }
+    }
     var draggingChart by remember { mutableStateOf(false) }
     val easedCenter by animateFloatAsState(
         targetValue = midiCenter.toFloat(),
@@ -543,19 +547,6 @@ private fun PitchScreen(
             title = { Text(stringResource(R.string.settings)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("A4 · ${state.reference} Hz", modifier = Modifier.weight(1f))
-                        TextButton(enabled = !sessionActive && state.reference > 420, onClick = { onTune(state.reference - 1) }) { Text("−") }
-                        TextButton(enabled = !sessionActive && state.reference < 460, onClick = { onTune(state.reference + 1) }) { Text("+") }
-                    }
-                    if (state.reference != 440) TextButton(enabled = !sessionActive, onClick = { onTune(440) }) { Text(stringResource(R.string.reset)) }
-                    Text(stringResource(R.string.guide), style = MaterialTheme.typography.bodySmall)
-                    if (state.samples.isNotEmpty()) {
-                        TextButton(enabled = !sessionActive, onClick = { showReport = !showReport }) {
-                            Text(if (showReport && !sessionActive) stringResource(R.string.collapse) else stringResource(R.string.analyze))
-                        }
-                        if (showReport && !sessionActive) VocalResults(state.samples)
-                    }
                     Text(if (access.unlocked) stringResource(R.string.purchase_unlocked) else
                         stringResource(R.string.purchase_free))
                     TextButton(enabled = access.configured && !sessionActive && !access.busy, onClick = access::restore) {
@@ -606,6 +597,7 @@ private fun PitchScreen(
                         enabled = !sessionActive && !access.busy && state.chartSamples.any { it.midi != null },
                         onClick = { access.request({ canPrompt && showTools }, onExportMidi) },
                     ) { Text(stringResource(R.string.purchase_midi)) }
+                    Text("Bella Studio")
                     VocalFitGuide(dark = dark, onOpen = {
                         showTools = false
                         onOpenVocalFit()
@@ -677,63 +669,63 @@ private fun ArchiveRow(
 
 @Composable
 private fun VocalFitGuide(dark: Boolean, onOpen: () -> Unit) {
-    val card = if (dark) Color(0xFF171717) else Color(0xFFF0F0F0)
+    val card = if (dark) Color(0xFF171717) else Color.White
     val title = if (dark) Color.White else Color(0xFF111111)
     val slogan = if (dark) Color(0xFFE4E4E4) else Color(0xFF3A3A3A)
     val note = Color(0xFF8A8A8A)
-    val button = if (dark) Color.White else Color(0xFF171717)
-    val buttonInk = if (dark) Color(0xFF111111) else Color.White
-    Column(
+    val openFill = if (dark) Color.White else Color.Black
+    val openInk = if (dark) Color.Black else Color.White
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(card)
             .clickable(onClick = onOpen)
-            .padding(horizontal = 18.dp, vertical = 22.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(14.dp),
+        verticalAlignment = Alignment.Top,
     ) {
         Image(
             painter = painterResource(R.drawable.vocalfit_icon),
             contentDescription = "VocalFit",
             modifier = Modifier
-                .size(120.dp)
-                .clip(RoundedCornerShape(28.dp)),
+                .size(64.dp)
+                .clip(RoundedCornerShape(14.dp)),
         )
-        Text(
-            "VocalFit",
-            color = title,
-            fontSize = 32.sp,
-            fontWeight = FontWeight.Black,
-            modifier = Modifier.padding(top = 16.dp),
-        )
-        Text(
-            stringResource(R.string.learn),
-            color = slogan,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        Text(
-            stringResource(R.string.learn_detail),
-            color = note,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 10.dp),
-        )
-        Text(
-            stringResource(R.string.open_fit),
-            color = buttonInk,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
+        Column(
             modifier = Modifier
-                .padding(top = 18.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(button)
-                .padding(vertical = 14.dp),
-        )
+                .weight(1f)
+                .padding(start = 12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("VocalFit", color = title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(R.string.learn),
+                        color = slogan,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                Text(
+                    stringResource(R.string.open),
+                    color = openInk,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(openFill)
+                        .clickable(onClick = onOpen)
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+            Text(
+                stringResource(R.string.learn_detail),
+                color = note,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
     }
 }
 
@@ -781,23 +773,4 @@ private fun TuningMeter(state: PitchUiState, modifier: Modifier) {
             drawLine(color, Offset(x, 0f), Offset(x, size.height), 3.dp.toPx(), StrokeCap.Round)
         }
     }
-}
-
-@Composable
-private fun VocalResults(samples: List<PitchSample>) {
-    val report = remember(samples) { PitchNative.analyze(samples.times(), samples.pitches()) }
-    if (report == null) {
-        Text(stringResource(R.string.retry_note))
-        return
-    }
-    val (low, high, start, duration, pitch) = report
-    val span = high.roundToInt() - low.roundToInt()
-    Text(stringResource(R.string.valid_range) + "  ${PitchMath.noteName(low)} — ${PitchMath.noteName(high)} · $span " + stringResource(R.string.semitones), fontWeight = FontWeight.Bold)
-    Text(String.format(stringResource(R.string.longest) + " %s · " + stringResource(R.string.start_time) + " %.2f s · " + stringResource(R.string.duration) + " %.2f s", PitchMath.noteName(pitch), start, duration))
-    Text(String.format(stringResource(R.string.mean) + " %+.1f ¢ · " + stringResource(R.string.deviation) + " %.1f ¢", PitchMath.cents(pitch), report[5]))
-    Text(stringResource(R.string.stability), style = MaterialTheme.typography.bodySmall)
-    if (report[6] > 0) {
-        Text(String.format(stringResource(R.string.vibrato) + " %.1f Hz · " + stringResource(R.string.amplitude) + " ±%.1f ¢", report[6], report[7]))
-        Text(String.format(stringResource(R.string.variation) + " %.1f%% · " + stringResource(R.string.regularity), report[8]), style = MaterialTheme.typography.bodySmall)
-    } else Text(stringResource(R.string.no_vibrato))
 }

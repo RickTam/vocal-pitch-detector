@@ -47,6 +47,7 @@
     <string name="import_audio">Importuj dźwięk i wykrywaj nuty</string>
     <string name="learn">Naucz się śpiewać łatwiej</string>
     <string name="learn_detail">Ćwicz, wykonując ćwiczenia dostosowane do zakresu głosu.</string>
+    <string name="open">Otwórz</string>
     <string name="open_fit">Otwórz VocalFit</string>
     <string name="open_guide">Otwórz VocalFit, aby ćwiczyć śpiew</string>
     <string name="in_tune">Czysto</string>

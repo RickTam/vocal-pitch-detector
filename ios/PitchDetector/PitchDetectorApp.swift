@@ -86,6 +86,13 @@ final class LifetimeAccess: ObservableObject {
         if unlocked { action?() }
     }
 
+    func forcePresent(_ origin: PurchaseSource) async {
+        guard Purchases.isConfigured,
+              let current = try? await Purchases.shared.offerings().current else { return }
+        source = origin
+        plan = current
+    }
+
     func restore() {
         guard Purchases.isConfigured, !busy else { return }
         source = .export

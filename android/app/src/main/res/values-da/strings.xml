@@ -47,6 +47,7 @@
     <string name="import_audio">Importer lyd og registrer musiknoter</string>
     <string name="learn">Lær at synge lettere</string>
     <string name="learn_detail">Øv med øvelser, der er skræddersyet til dit stemmeområde.</string>
+    <string name="open">Åbn</string>
     <string name="open_fit">Åbn VocalFit</string>
     <string name="open_guide">Åbn VocalFit for at øve dig i at synge</string>
     <string name="in_tune">Rent</string>

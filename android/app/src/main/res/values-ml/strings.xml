@@ -47,6 +47,7 @@
     <string name="import_audio">ഓഡിയോ ഇമ്പോർട്ടുചെയ്യുക, സംഗീത കുറിപ്പുകൾ കണ്ടെത്തുക</string>
     <string name="learn">കൂടുതൽ എളുപ്പത്തിൽ പാടാൻ പഠിക്കുക</string>
     <string name="learn_detail">നിങ്ങളുടെ വോക്കൽ ശ്രേണിക്ക് അനുയോജ്യമായ വ്യായാമങ്ങൾ ഉപയോഗിച്ച് പരിശീലിക്കുക.</string>
+    <string name="open">തുറക്കുക</string>
     <string name="open_fit">VocalFit തുറക്കുക</string>
     <string name="open_guide">പാട്ട് പരിശീലിക്കാൻ VocalFit തുറക്കുക</string>
     <string name="in_tune">ഈണത്തിൽ</string>

@@ -47,6 +47,7 @@
     <string name="import_audio">Импортируйте аудио и обнаруживайте музыкальные ноты</string>
     <string name="learn">Научиться петь легче</string>
     <string name="learn_detail">Практикуйтесь, выполняя упражнения, адаптированные к вашему вокальному диапазону.</string>
+    <string name="open">Открыть</string>
     <string name="open_fit">Открыть VocalFit</string>
     <string name="open_guide">Откройте VocalFit, чтобы попрактиковаться в пении</string>
     <string name="in_tune">Точно</string>

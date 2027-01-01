@@ -47,6 +47,7 @@
     <string name="import_audio">Importera ljud och upptäck musikaliska noter</string>
     <string name="learn">Lär dig sjunga lättare</string>
     <string name="learn_detail">Träna med övningar anpassade efter ditt röstomfång.</string>
+    <string name="open">Öppna</string>
     <string name="open_fit">Öppna VocalFit</string>
     <string name="open_guide">Öppna VocalFit för att träna sång</string>
     <string name="in_tune">Rent</string>

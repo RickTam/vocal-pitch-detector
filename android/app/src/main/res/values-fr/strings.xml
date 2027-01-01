@@ -47,6 +47,7 @@
     <string name="import_audio">Importer de l\'audio et détecter des notes de musique</string>
     <string name="learn">Apprenez à chanter plus facilement</string>
     <string name="learn_detail">Entraînez-vous avec des exercices adaptés à votre gamme vocale.</string>
+    <string name="open">Ouvrir</string>
     <string name="open_fit">Ouvrir VocalFit</string>
     <string name="open_guide">Ouvrez VocalFit pour pratiquer le chant</string>
     <string name="in_tune">Juste</string>

@@ -47,6 +47,7 @@
     <string name="import_audio">オーディオをインポートして音符を検出する</string>
     <string name="learn">もっと簡単に歌うことを学ぶ</string>
     <string name="learn_detail">自分の音域に合わせた練習で練習しましょう。</string>
+    <string name="open">開く</string>
     <string name="open_fit">オープンボーカルフィット</string>
     <string name="open_guide">VocalFit を開いて歌の練習をする</string>
     <string name="in_tune">正確</string>

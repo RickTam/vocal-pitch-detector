@@ -47,6 +47,7 @@
     <string name="import_audio">Import audio and detect pitch</string>
     <string name="learn">Learn to sing more easily</string>
     <string name="learn_detail">Practice with exercises tailored to your vocal range.</string>
+    <string name="open">Open</string>
     <string name="open_fit">Open VocalFit</string>
     <string name="open_guide">Open VocalFit to practice singing</string>
     <string name="in_tune">In tune</string>

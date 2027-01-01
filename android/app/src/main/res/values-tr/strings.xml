@@ -47,6 +47,7 @@
     <string name="import_audio">Sesi içe aktarın ve müzik notalarını tespit edin</string>
     <string name="learn">Daha kolay şarkı söylemeyi öğrenin</string>
     <string name="learn_detail">Ses aralığınıza uygun egzersizlerle pratik yapın.</string>
+    <string name="open">Aç</string>
     <string name="open_fit">VocalFit\'i açın</string>
     <string name="open_guide">Şarkı söyleme pratiği yapmak için VocalFit\'i açın</string>
     <string name="in_tune">Doğru</string>

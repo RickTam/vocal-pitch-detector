@@ -47,6 +47,7 @@
     <string name="import_audio">استيراد الصوت والكشف عن النوتات الموسيقية</string>
     <string name="learn">تعلم الغناء بسهولة أكبر</string>
     <string name="learn_detail">تدرّب بتمارين تناسب نطاق صوتك.</string>
+    <string name="open">فتح</string>
     <string name="open_fit">افتح فوكال فيت</string>
     <string name="open_guide">افتح VocalFit لممارسة الغناء</string>
     <string name="in_tune">مضبوط</string>

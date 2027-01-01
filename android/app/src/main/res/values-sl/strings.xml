@@ -47,6 +47,7 @@
     <string name="import_audio">Uvozite zvok in zaznajte glasbene note</string>
     <string name="learn">Naučite se peti lažje</string>
     <string name="learn_detail">Vadite z vajami, prilagojenimi vašemu glasovnemu obsegu.</string>
+    <string name="open">Odpri</string>
     <string name="open_fit">Odprite VocalFit</string>
     <string name="open_guide">Odprite VocalFit za vadbo petja</string>
     <string name="in_tune">Točno</string>

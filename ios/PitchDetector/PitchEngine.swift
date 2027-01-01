@@ -75,11 +75,6 @@ final class PitchEngine: ObservableObject {
         updateRange()
     }
 
-    func analyze() -> VoiceReport {
-        let times = samples.map(\.time)
-        let pitches = samples.map { $0.midi ?? .nan }
-        return voice_analyze(times, pitches, Int32(samples.count))
-    }
     private var playbackStartedAt: Date?
     private var tapInstalled = false
     private let metronome = Metronome()

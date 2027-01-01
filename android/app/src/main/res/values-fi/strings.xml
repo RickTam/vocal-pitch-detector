@@ -47,6 +47,7 @@
     <string name="import_audio">Tuo ääni ja tunnista nuotit</string>
     <string name="learn">Opi laulamaan helpommin</string>
     <string name="learn_detail">Harjoittele äänialueellesi räätälöityjen harjoitusten avulla.</string>
+    <string name="open">Avaa</string>
     <string name="open_fit">Avaa VocalFit</string>
     <string name="open_guide">Avaa VocalFit harjoitellaksesi laulamista</string>
     <string name="in_tune">Vireessä</string>

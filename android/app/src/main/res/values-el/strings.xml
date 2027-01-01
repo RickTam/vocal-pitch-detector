@@ -47,6 +47,7 @@
     <string name="import_audio">Εισαγωγή ήχου και ανίχνευση μουσικών νότων</string>
     <string name="learn">Μάθετε να τραγουδάτε πιο εύκολα</string>
     <string name="learn_detail">Εξασκηθείτε με ασκήσεις προσαρμοσμένες στο φωνητικό σας εύρος.</string>
+    <string name="open">Άνοιγμα</string>
     <string name="open_fit">Ανοίξτε το VocalFit</string>
     <string name="open_guide">Ανοίξτε το VocalFit για να εξασκηθείτε στο τραγούδι</string>
     <string name="in_tune">Σωστό</string>

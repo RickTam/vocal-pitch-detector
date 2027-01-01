@@ -47,6 +47,7 @@
     <string name="import_audio">Імпортуйте аудіо та виявляйте музичні ноти</string>
     <string name="learn">Навчіться співати легше</string>
     <string name="learn_detail">Практикуйте вправи, адаптовані до вашого вокального діапазону.</string>
+    <string name="open">Відкрити</string>
     <string name="open_fit">Відкрийте VocalFit</string>
     <string name="open_guide">Відкрийте VocalFit, щоб попрактикуватися у співі</string>
     <string name="in_tune">Точно</string>

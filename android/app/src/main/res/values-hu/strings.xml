@@ -47,6 +47,7 @@
     <string name="import_audio">Hang importálása és hangjegyek észlelése</string>
     <string name="learn">Tanulj meg könnyebben énekelni</string>
     <string name="learn_detail">Gyakoroljon a hangterjedelmére szabott gyakorlatokkal.</string>
+    <string name="open">Megnyitás</string>
     <string name="open_fit">Nyissa meg a VocalFit alkalmazást</string>
     <string name="open_guide">Nyissa meg a VocalFit alkalmazást az éneklés gyakorlásához</string>
     <string name="in_tune">Pontos</string>

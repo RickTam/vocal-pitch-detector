@@ -47,6 +47,7 @@
     <string name="import_audio">অডিও আমদানি করুন এবং বাদ্যযন্ত্র নোট সনাক্ত করুন</string>
     <string name="learn">আরও সহজে গাইতে শিখুন</string>
     <string name="learn_detail">আপনার ভোকাল পরিসরের জন্য তৈরি করা ব্যায়ামের সাথে অনুশীলন করুন।</string>
+    <string name="open">খুলুন</string>
     <string name="open_fit">VocalFit খুলুন</string>
     <string name="open_guide">গান গাওয়ার অনুশীলন করতে VocalFit খুলুন</string>
     <string name="in_tune">সঠিক</string>

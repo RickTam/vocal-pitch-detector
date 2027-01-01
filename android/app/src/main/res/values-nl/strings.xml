@@ -47,6 +47,7 @@
     <string name="import_audio">Importeer audio en detecteer muzieknoten</string>
     <string name="learn">Leer gemakkelijker zingen</string>
     <string name="learn_detail">Oefen met oefeningen die zijn afgestemd op uw stembereik.</string>
+    <string name="open">Open</string>
     <string name="open_fit">Open VocalFit</string>
     <string name="open_guide">Open VocalFit om te oefenen met zingen</string>
     <string name="in_tune">Zuiver</string>

@@ -47,6 +47,7 @@
     <string name="import_audio">ऑडियो आयात करें और संगीत नोट्स का पता लगाएं</string>
     <string name="learn">अधिक आसानी से गाना सीखें</string>
     <string name="learn_detail">अपनी स्वर सीमा के अनुरूप व्यायाम के साथ अभ्यास करें।</string>
+    <string name="open">खोलें</string>
     <string name="open_fit">वोकलफिट खोलें</string>
     <string name="open_guide">गायन का अभ्यास करने के लिए वोकलफिट खोलें</string>
     <string name="in_tune">सही</string>

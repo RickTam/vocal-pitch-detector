@@ -34,7 +34,6 @@ struct ContentView: View {
     @State private var renameText = ""
     @State private var showTools = false
     @State private var importAudio = false
-    @State private var report: VoiceReport?
     @State private var exportURL: URL?
 
     private var appearance: AppearancePreference {
@@ -157,11 +156,28 @@ struct ContentView: View {
             applyWindowStyle()
         }
         .task(id: appPhase) { if appPhase == .active { await access.refresh() } }
+        .task {
+            // Temporary reproduction hook for the paywall crash. Remove after diagnosis.
+            if ProcessInfo.processInfo.arguments.contains("-ShowPaywall") {
+                try? await Task.sleep(for: .seconds(1.5))
+                access.request(.save, allowed: { true })
+            }
+            if ProcessInfo.processInfo.arguments.contains("-ForcePaywall") {
+                try? await Task.sleep(for: .seconds(1.5))
+                await access.forcePresent(.save)
+            }
+            if ProcessInfo.processInfo.arguments.contains("-ShowNestedPaywall") {
+                try? await Task.sleep(for: .seconds(1.2))
+                showTools = true
+                try? await Task.sleep(for: .seconds(1.2))
+                await access.forcePresent(.export)
+            }
+        }
         .modifier(PurchasePresenter(access: access, source: .save))
         .sheet(isPresented: $showArchive) {
             archiveSheet.modifier(PurchasePresenter(access: access, source: .history))
         }
-        .sheet(isPresented: $showTools, onDismiss: { report = nil }) {
+        .sheet(isPresented: $showTools) {
             toolsSheet.modifier(PurchasePresenter(access: access, source: .export))
         }
         .fileImporter(isPresented: $importAudio, allowedContentTypes: [.audio]) { result in
@@ -448,22 +464,6 @@ struct ContentView: View {
     private var toolsSheet: some View {
         NavigationStack {
             Form {
-                Section(String(localized: "音准与练习")) {
-                    Stepper(String(localized: "A4 标准音") + " A4 · \(engine.reference) Hz", value: Binding(
-                        get: { engine.reference },
-                        set: { engine.tune($0); report = nil }
-                    ), in: 420...460).disabled(engine.isSessionActive)
-                    if engine.reference != 440 {
-                        Button(String(localized: "恢复 440 Hz")) { engine.tune(440); report = nil }.disabled(engine.isSessionActive)
-                    }
-                    Text(String(localized: "从舒适音开始，逐级唱低再唱高，每音保持约 1 秒。分析颤音时请持续唱同一个音至少 2 秒。"))
-                        .font(.footnote).foregroundStyle(.secondary)
-                    if !engine.samples.isEmpty {
-                        Button(String(localized: "分析音域、长音与颤音")) { report = engine.analyze() }
-                            .disabled(engine.isSessionActive)
-                    }
-                }
-                if let report, !engine.isSessionActive { VocalResults(report: report) }
                 Section(String(localized: "一次买断")) {
                     if access.unlocked {
                         Label(String(localized: "已买断 · 不限录音条数，可导出"), systemImage: "checkmark.circle")
@@ -549,7 +549,7 @@ struct ContentView: View {
                     }
                     .disabled(!engine.canExportMidi || engine.isSessionActive || access.busy)
                 }
-                Section {
+                Section("Bella Studio") {
                     VocalFitGuide(scheme: resolvedScheme) {
                         guard let url = URL(string: "https://apps.apple.com/app/id6759431079") else { return }
                         UIApplication.shared.open(url)
@@ -671,48 +671,56 @@ private struct VocalFitGuide: View {
     var open: () -> Void
 
     private var dark: Bool { scheme == .dark }
-    private var card: Color { dark ? Color(red: 0.090, green: 0.090, blue: 0.090) : Color(red: 0.941, green: 0.941, blue: 0.941) }
+    private var card: Color { dark ? Color(red: 0.090, green: 0.090, blue: 0.090) : .white }
     private var title: Color { dark ? .white : Color(red: 0.067, green: 0.067, blue: 0.067) }
     private var slogan: Color { dark ? Color(red: 0.894, green: 0.894, blue: 0.894) : Color(red: 0.227, green: 0.227, blue: 0.227) }
     private var note: Color { Color(red: 0.541, green: 0.541, blue: 0.541) }
-    private var buttonFill: Color { dark ? .white : Color(red: 0.090, green: 0.090, blue: 0.090) }
-    private var buttonInk: Color { dark ? Color(red: 0.067, green: 0.067, blue: 0.067) : .white }
+    private var openFill: Color { dark ? .white : .black }
+    private var openInk: Color { dark ? .black : .white }
 
     var body: some View {
-        Button(action: open) {
-            VStack(spacing: 0) {
-                Image("VocalFitIcon")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 120, height: 120)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                Text("VocalFit")
-                    .font(.system(size: 32, weight: .black))
-                    .foregroundStyle(title)
-                    .padding(.top, 16)
-                Text(String(localized: "让学唱歌更简单"))
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(slogan)
-                    .padding(.top, 6)
+        HStack(alignment: .top, spacing: 12) {
+            Image("VocalFitIcon")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("VocalFit")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(title)
+                        Text(String(localized: "让学唱歌更简单"))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(slogan)
+                    }
+                    Spacer(minLength: 8)
+                    Button(action: open) {
+                        Text(String(localized: "打开"))
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(openInk)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
+                            .background(openFill, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
                 Text(String(localized: "按你的音域安排，打开就能唱。"))
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 12))
                     .foregroundStyle(note)
-                    .padding(.top, 10)
-                Text(String(localized: "打开 VocalFit"))
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(buttonInk)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(buttonFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .padding(.top, 18)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 22)
-            .frame(maxWidth: .infinity)
-            .background(card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .onTapGesture(perform: open)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(String(localized: "打开 VocalFit，让学唱歌更简单"))
+        .accessibilityAction(.default, open)
     }
 }
 
@@ -780,39 +788,6 @@ private struct TuningMeter: View {
             }
             Text(abs(cents) <= 10 ? String(localized: "准") : (cents < 0 ? String(localized: "偏低") : String(localized: "偏高")))
                 .font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(color)
-        }
-    }
-}
-
-private struct VocalResults: View {
-    let report: VoiceReport
-    var body: some View {
-        Section(String(localized: "有效音域")) {
-            if report.notes == 0 {
-                Text(String(localized: "没有找到持续 0.25 秒以上的音，请再唱一次。"))
-            } else {
-                LabeledContent(String(localized: "最低音 — 最高音"), value: PitchMath.noteName(midi: report.low) + " — " + PitchMath.noteName(midi: report.high))
-                LabeledContent(String(localized: "跨度"), value: "\(Int(report.high.rounded() - report.low.rounded()))" + " " + String(localized: "半音"))
-            }
-        }
-        if report.notes > 0 {
-            Section(String(localized: "最长持续音") + " · " + PitchMath.noteName(midi: report.pitch)) {
-                LabeledContent(String(localized: "开始时间"), value: String(format: "%.2f s", report.start))
-                LabeledContent(String(localized: "持续时间"), value: String(format: "%.2f s", report.duration))
-                LabeledContent(String(localized: "平均偏差"), value: String(format: "%+.1f ¢", PitchMath.cents(midi: report.pitch)))
-                LabeledContent(String(localized: "音高标准差"), value: String(format: "%.1f ¢", report.deviation))
-                Text(String(localized: "标准差越小，音高越稳。自然颤音也会增加这个数值。")).font(.footnote).foregroundStyle(.secondary)
-            }
-            Section(String(localized: "该长音的颤音")) {
-                if report.rate > 0 {
-                    LabeledContent(String(localized: "频率"), value: String(format: "%.1f Hz", report.rate))
-                    LabeledContent(String(localized: "平均振幅"), value: String(format: "±%.1f ¢", report.depth))
-                    LabeledContent(String(localized: "周期变异系数"), value: String(format: "%.1f%%", report.period_cv))
-                    Text(String(localized: "周期变异系数越低，颤音越均匀。")).font(.footnote).foregroundStyle(.secondary)
-                } else {
-                    Text(String(localized: "未检测到连续、规律的颤音。"))
-                }
-            }
         }
     }
 }
